@@ -1,0 +1,135 @@
+@import 'tailwindcss';
+
+/* Colour tokens. Dark mode follows the OS (or the theme chosen in About,
+   which the main process applies through nativeTheme). */
+:root {
+  color-scheme: light dark;
+  --bg: #f4f4f6;
+  --panel: #ffffff;
+  --sunken: #ececef;
+  --line: #e1e1e6;
+  --line-strong: #cbcbd3;
+  --fg: #1a1a1f;
+  --muted: #62626d;
+  --faint: #9797a3;
+  --accent: #2f55d4;
+  --accent-fg: #ffffff;
+  --accent-soft: #e6ebfb;
+  --ok: #1d7f47;
+  --ok-soft: #e1f3e8;
+  --warn: #8f5d00;
+  --warn-soft: #faefd6;
+  --bad: #bf3327;
+  --bad-soft: #fbe5e3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111214;
+    --panel: #18191c;
+    --sunken: #202126;
+    --line: #2a2b31;
+    --line-strong: #3b3c45;
+    --fg: #ececf1;
+    --muted: #a3a3b0;
+    --faint: #6e6e7a;
+    --accent: #86a0ff;
+    --accent-fg: #0c1024;
+    --accent-soft: #1c2342;
+    --ok: #52c58d;
+    --ok-soft: #13291e;
+    --warn: #e6b656;
+    --warn-soft: #2d2411;
+    --bad: #ff8073;
+    --bad-soft: #331a18;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  /* System fonts only: nothing is ever fetched. */
+  --font-sans:
+    'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial,
+    sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  /* Behave like a desktop app: text is not selectable unless it is a field. */
+  user-select: none;
+  cursor: default;
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+input[type='text'],
+textarea {
+  user-select: text;
+  cursor: text;
+}
+
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--faint);
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spin {
+  animation: spin-slow 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation-duration: 3s;
+  }
+}

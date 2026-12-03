@@ -155,3 +155,15 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+AbhishekResumeE-1.docx
+# --- File Utilities ---
+# electron-vite build output and electron-builder installers
+out/
+release/
+# Command-line engines fetched by scripts/fetch-binaries.mjs (never committed)
+resources/bin/
+# Playwright
+test-results/
+playwright-report/
+# Personal file kept beside the repo; must never be committed
+AbhishekResumeE-1.docx

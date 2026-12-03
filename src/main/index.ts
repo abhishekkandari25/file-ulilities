@@ -1,0 +1,175 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync, statSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
+import { join } from 'node:path';
+import { app, BrowserWindow, Menu, nativeTheme, session } from 'electron';
+import { CH } from '@shared/channels';
+import { binFolderName } from '@shared/platform';
+import type { Settings } from '@shared/settings';
+import engineHostPath from '../engine/host?modulePath';
+import { expandInputs } from './files/expand-inputs';
+import { registerIpc } from './ipc/register';
+import { JobManager, type Activity } from './jobs/job-manager';
+import { WorkerPool } from './jobs/worker-pool';
+import { SecretVault } from './secrets';
+import { applyCommandLineHardening, hardenSession, hardenWebContents } from './security';
+import { SettingsStore } from './settings';
+import { isAppPageUrl, type UrlPolicy } from './url-policy';
+
+const isDev = !app.isPackaged;
+const devOrigin = isDev ? (process.env.ELECTRON_RENDERER_URL ?? null) : null;
+const rendererDir = join(__dirname, '../renderer');
+const policy: UrlPolicy = { rendererDir, devOrigin, allowDevtools: isDev };
+
+applyCommandLineHardening();
+hardenWebContents(policy);
+
+// Command-line engines shipped with the app (see scripts/fetch-binaries.mjs).
+const binDir = app.isPackaged
+  ? join(process.resourcesPath, 'bin')
+  : join(app.getAppPath(), 'resources', 'bin', binFolderName(process.platform, process.arch));
+
+let mainWindow: BrowserWindow | null = null;
+let jobs: JobManager | null = null;
+let quitting = false;
+// Passwords for this session: memory only, gone when the app closes.
+const secrets = new SecretVault();
+let wasActive = false;
+
+/** Mirrors overall progress on the taskbar or dock, and nudges when a batch ends unattended. */
+function showActivity(activity: Activity): void {
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) return;
+  if (activity.active) {
+    // A sliver straight away, so that a slow first file still shows something happened.
+    const fraction = activity.total > 0 ? activity.finished / activity.total : 0;
+    win.setProgressBar(Math.max(0.02, Math.min(1, fraction)));
+  } else {
+    win.setProgressBar(-1);
+    if (wasActive && !win.isFocused()) win.flashFrame(true);
+  }
+  wasActive = activity.active;
+}
+
+function createWindow(): void {
+  const win = new BrowserWindow({
+    width: 1200,
+    height: 780,
+    minWidth: 940,
+    minHeight: 600,
+    show: false,
+    title: 'File Utilities',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#111214' : '#f6f6f7',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      spellcheck: false,
+      devTools: isDev,
+    },
+  });
+  mainWindow = win;
+  win.once('ready-to-show', () => win.show());
+  win.on('focus', () => win.flashFrame(false));
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null;
+    // On macOS the app outlives its window; the passwords must not.
+    secrets.clearAll();
+  });
+  if (devOrigin) void win.loadURL(devOrigin);
+  else void win.loadFile(join(rendererDir, 'index.html'));
+}
+
+function buildMenu(): void {
+  if (process.platform === 'darwin') {
+    // macOS needs an Edit menu for copy/paste shortcuts to work in text fields.
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]),
+    );
+  } else if (!isDev) {
+    Menu.setApplicationMenu(null);
+  }
+}
+
+function applySettings(settings: Settings): void {
+  nativeTheme.themeSource = settings.theme;
+}
+
+function send(channel: string, payload: unknown): void {
+  const win = mainWindow;
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+    win.webContents.send(channel, payload);
+  }
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
+
+  void app.whenReady().then(async () => {
+    hardenSession(session.defaultSession, policy);
+
+    const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'));
+    applySettings(await settings.load());
+
+    const cores = availableParallelism();
+    const poolSize = Math.max(1, Math.min(4, cores - 1));
+    const pool = new WorkerPool({
+      modulePath: engineHostPath,
+      size: poolSize,
+      threadsPerWorker: Math.max(1, Math.floor(cores / poolSize)),
+      binDir,
+    });
+
+    jobs = new JobManager({
+      runner: pool,
+      expand: (paths, accepts, skipDirNames) => expandInputs(paths, accepts, { skipDirNames }),
+      exists: existsSync,
+      isDirectory: (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
+      removeFile: (path) => rm(path, { force: true }),
+      onJobs: (update) => send(CH.evJobsUpdate, update),
+      onBatch: (state) => send(CH.evBatchState, state),
+      newId: randomUUID,
+      platform: process.platform,
+      secretsFor: (toolId) => secrets.list(toolId),
+      onActivity: showActivity,
+    });
+
+    registerIpc({
+      jobs,
+      settings,
+      secrets,
+      getWindow: () => mainWindow,
+      isAppPage: (url) => isAppPageUrl(url, policy),
+      applySettings,
+    });
+
+    buildMenu();
+    createWindow();
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+
+  // Stop workers and delete half-written outputs before the process exits.
+  app.on('before-quit', (event) => {
+    if (quitting || !jobs) return;
+    event.preventDefault();
+    quitting = true;
+    void jobs.shutdown().finally(() => app.quit());
+  });
+}

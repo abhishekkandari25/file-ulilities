@@ -1,0 +1,70 @@
+# Packaging. `npm run package` makes an unpacked app in release/ for a quick
+# smoke test; `npm run dist` makes installers for the current OS.
+#
+# Each OS must be built on that OS (see .github/workflows/ci.yml): sharp ships
+# its native code as per-platform packages and only the host's are installed.
+
+# TODO(rename): the appId is permanent once anyone installs a build (it names
+# the userData folder and the Windows app identity). Settle it together with
+# the repository rename before the first public release.
+appId: io.github.razorsharpshady.fileutilities
+productName: File Utilities
+copyright: Copyright © 2026 Abhishek Kandari
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - out/**
+  - package.json
+  - '!**/*.map'
+
+# Native binaries cannot be loaded from inside the asar archive. libheif-js is
+# unpacked too: it is LGPL, so it stays a separate file a user can replace.
+asarUnpack:
+  - node_modules/sharp/**
+  - node_modules/@img/**
+  - node_modules/libheif-js/**
+
+# Command-line engines (qpdf) for the platform being built, fetched and
+# checksum-verified by scripts/fetch-binaries.mjs. They live outside the asar
+# archive because executables cannot be run from inside it.
+extraResources:
+  - from: resources/bin/${os}-${arch}
+    to: bin
+
+# The app never updates itself and never phones home.
+publish: null
+npmRebuild: false
+
+# Fuses are flipped in the packaged binary only; dev and e2e runs are unaffected.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+
+win:
+  target:
+    - nsis
+    - zip
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+
+mac:
+  category: public.app-category.utilities
+  hardenedRuntime: true
+  target:
+    - dmg
+    - zip
+
+linux:
+  category: Utility
+  target:
+    - AppImage
+    - deb
