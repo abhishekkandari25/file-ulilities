@@ -1,3 +1,4 @@
+import type { ToolId } from '@shared/tools';
 import {
   AudioLines,
   Images,
@@ -17,12 +18,14 @@ export interface NavItem {
   icon: LucideIcon;
   /** Not built yet; shown with a "Soon" tag. */
   planned?: boolean;
+  /** The queues behind this page; a dot shows while any of them is running. */
+  tools?: readonly ToolId[];
 }
 
 export const TOOL_NAV: readonly NavItem[] = [
-  { id: 'images', label: 'Images', icon: Images },
-  { id: 'unlock', label: 'Unlock', icon: LockKeyholeOpen, planned: true },
-  { id: 'pdf-compress', label: 'PDF Compress', icon: Shrink, planned: true },
+  { id: 'images', label: 'Images', icon: Images, tools: ['images', 'images-to-pdf'] },
+  { id: 'unlock', label: 'Unlock', icon: LockKeyholeOpen, tools: ['unlock'] },
+  { id: 'pdf-compress', label: 'PDF Compress', icon: Shrink, tools: ['pdf-compress'] },
   { id: 'video', label: 'Video', icon: Video, planned: true },
   { id: 'audio', label: 'Audio', icon: AudioLines, planned: true },
 ];

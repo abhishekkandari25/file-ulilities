@@ -10,25 +10,6 @@ interface Planned {
 }
 
 const PLANNED: Partial<Record<PageId, Planned>> = {
-  unlock: {
-    title: 'Unlock',
-    subtitle: 'Remove a password you already know from PDFs, Office files and ZIP archives.',
-    points: [
-      'One password, or a list that lives only in memory for the session and is never saved.',
-      'A clear result per file: Unlocked, Invalid password, Not encrypted, or Unsupported.',
-      'Writes a password-free copy; the protected original stays as it is.',
-    ],
-    note: 'This tool will remove protection only when you supply the password. It does not guess, recover or crack passwords.',
-  },
-  'pdf-compress': {
-    title: 'PDF Compress',
-    subtitle: 'Shrink PDFs with Light, Medium and Aggressive presets.',
-    points: [
-      'Light re-packs the file without touching its content.',
-      'Medium and Aggressive also downsample and re-encode embedded images.',
-      'Before and after sizes for every file; outputs that come out larger are skipped.',
-    ],
-  },
   video: {
     title: 'Video',
     subtitle: 'Compress and convert MP4, MOV and MKV in bulk.',
@@ -60,7 +41,7 @@ export function PlannedPage({ page, icon: Icon }: { page: PageId; icon: LucideIc
           <Icon size={28} className="text-faint" aria-hidden />
           <h2 className="mt-3 text-[15px] font-semibold">Not available yet</h2>
           <p className="mt-1 text-[13px] text-muted">
-            This tool is planned and will use the same queue you see under Images.
+            This tool is planned and will work the same way as the others.
           </p>
           <ul className="mt-4 list-disc space-y-1.5 pl-5 text-[13px] text-fg">
             {planned.points.map((point) => (

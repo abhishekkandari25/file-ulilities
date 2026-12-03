@@ -9,10 +9,19 @@ import { useSettingsStore } from '../store/settings';
 
 const PROMISES = [
   'Every file is processed on this computer. Nothing is uploaded.',
-  'The app makes no network requests: no telemetry, analytics, crash reports or update checks. Requests to anything but its own files are blocked.',
+  'The app makes no network requests of its own: no telemetry, analytics, crash reports or update checks. Requests to anything but its own files are blocked.',
+  'There is one exception, and it is yours to make: pressing Download on the Add-Ons page fetches that one file, from the address shown there, and checks it against a fingerprint that ships inside the app.',
   'Originals are never modified or replaced. Outputs go to a separate file.',
   'No history is kept. The queue is forgotten when you close the app; only your preferences are saved.',
+  'Passwords you type under Unlock stay in memory. They are never saved or logged, and are forgotten when you close the app.',
   'Links below open in your browser, and only when you click them.',
+];
+
+const SCOPE = [
+  'Unlock removes a password you know. It never guesses, recovers or cracks a password.',
+  'Limits that never needed a password are lifted as well: print and copy limits on PDFs, and edit protection in Word, Excel and PowerPoint files (a "password to modify", protected sheets, locked workbooks, restricted editing).',
+  'Edit protection can only be removed from the current Office formats (.docx, .xlsx, .pptx), not from the older .doc, .xls and .ppt.',
+  'PDF Compress changes only the pictures inside a PDF. Text, fonts and drawings are left as they are, and a signed PDF is left alone unless you say otherwise.',
 ];
 
 const THEMES: ReadonlyArray<{ value: Settings['theme']; label: string }> = [
@@ -29,9 +38,13 @@ const LINKS: ReadonlyArray<{ key: LinkKey; label: string }> = [
 
 const NOTICES = [
   'sharp and libvips (Apache-2.0 / LGPL-3.0-or-later) — image processing',
-  'pdf-lib (MIT) — PDF creation',
+  'pdf-lib (MIT) — creating PDFs and re-encoding the pictures inside them',
+  'qpdf (Apache-2.0) — unlocking and re-packing PDFs; shipped as a separate program, with the libraries its own release includes',
+  'officecrypto-tool (MIT) — unlocking Word, Excel and PowerPoint files',
+  'zip.js (BSD-3-Clause) — unlocking ZIP archives',
   'libheif and libde265 (LGPL-3.0) — reading HEIC/HEIF photos',
   'bmp-ts and decode-ico (MIT) — reading BMP and ICO files',
+  'ffmpeg (GPL-3.0-or-later) — an optional add-on, installed separately and run as a separate program; it is not part of this app',
   'Electron, React, Tailwind CSS (MIT)',
 ];
 
@@ -60,6 +73,15 @@ export function AboutPage() {
             <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px]">
               {PROMISES.map((promise) => (
                 <li key={promise}>{promise}</li>
+              ))}
+            </ul>
+          </section>
+
+          <section>
+            <h2 className="text-[13.5px] font-semibold">What the tools will and will not do</h2>
+            <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px]">
+              {SCOPE.map((line) => (
+                <li key={line}>{line}</li>
               ))}
             </ul>
           </section>

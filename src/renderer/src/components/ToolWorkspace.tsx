@@ -7,11 +7,18 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type { AddResult } from '@shared/jobs';
 import type { AnyToolManifest } from '@shared/tools';
 import { useQueueStore } from '../store/queue';
 import { useOutputRules } from '../store/settings';
+import {
+  plural,
+  type BatchControls,
+  type BatchSituation,
+  type NextStep,
+  type RunPlan,
+} from './batch';
 import { BatchBar } from './BatchBar';
 import { OutputRulesBar } from './OutputRulesBar';
 import { QueueTable } from './QueueTable';
@@ -19,12 +26,24 @@ import { Button, cx, IconButton } from './ui';
 
 interface ToolWorkspaceProps {
   tool: AnyToolManifest;
-  /** The tool's own presets and options. */
-  optionsPanel: ReactNode;
+  /**
+   * The tool's own presets and options. Given as a function, it also receives
+   * the means to start the batch (for Enter in a field).
+   */
+  optionsPanel: ReactNode | ((batch: BatchControls) => ReactNode);
   options: unknown;
-  startLabel: string;
+  /** The main button's words, fixed or depending on what it would process. */
+  startLabel: string | ((situation: BatchSituation) => string);
   /** What to drop, e.g. "images or folders". */
   dropHint: string;
+  /** The kinds of file the tool takes, in plain words, for the empty state. */
+  kinds?: string;
+  /** Re-tries and run tags; see `RunPlan`. */
+  plan?: RunPlan;
+  /** The sentence beside the main button that says what to do next. */
+  nextStep?(situation: BatchSituation): NextStep | null;
+  /** False where the size of the output is beside the point (an unlocked copy). */
+  showSizes?: boolean;
 }
 
 interface Notice {
@@ -32,9 +51,6 @@ interface Notice {
   /** `warn`: something the user expected to happen did not. */
   tone: 'info' | 'warn';
 }
-
-const plural = (count: number, one: string, many = `${one}s`): string =>
-  `${count} ${count === 1 ? one : many}`;
 
 /** Says what an add did, and when it did nothing, why. */
 export function describeAdd(result: AddResult): Notice {
@@ -74,6 +90,10 @@ export function ToolWorkspace({
   options,
   startLabel,
   dropHint,
+  kinds,
+  plan,
+  nextStep,
+  showSizes = true,
 }: ToolWorkspaceProps) {
   const count = useQueueStore((state) => state.tools[tool.id].order.length);
   const phase = useQueueStore((state) => state.tools[tool.id].batch.phase);
@@ -83,6 +103,9 @@ export function ToolWorkspace({
   // dragenter/dragleave fire for every child element; count them to know when
   // the pointer has really left.
   const dragDepth = useRef(0);
+  // Filled in by the batch bar, which knows whether there is anything to start.
+  const startRef = useRef<() => void>(() => undefined);
+  const controls = useMemo<BatchControls>(() => ({ start: () => startRef.current() }), []);
   const { api } = window;
   const idle = phase === 'idle';
   // Order only matters, and can only be changed, where it decides the output.
@@ -125,7 +148,7 @@ export function ToolWorkspace({
       onDrop={(event) => void onDrop(event)}
     >
       <section aria-label="Options" className="shrink-0 border-b border-line px-4 py-2.5">
-        {optionsPanel}
+        {typeof optionsPanel === 'function' ? optionsPanel(controls) : optionsPanel}
       </section>
       <OutputRulesBar />
 
@@ -204,13 +227,28 @@ export function ToolWorkspace({
           <div className="flex w-full max-w-md flex-col items-center rounded-xl border border-dashed border-line-strong px-8 py-10 text-center">
             <Upload size={28} className="text-faint" aria-hidden />
             <p className="mt-3 text-[15px] font-medium">Drop {dropHint} here</p>
+            {kinds && <p className="mt-1 text-[13px] text-fg">{kinds}</p>}
             <p className="mt-1 text-[13px] text-muted">
               Folders are scanned recursively. Everything is processed on this computer.
             </p>
+            <div className="mt-4 flex gap-2">
+              <Button
+                icon={<FilePlus size={14} />}
+                onClick={() => void api.dialog.addFiles(tool.id).then(report)}
+              >
+                Choose files
+              </Button>
+              <Button
+                icon={<FolderPlus size={14} />}
+                onClick={() => void api.dialog.addFolder(tool.id).then(report)}
+              >
+                Choose folder
+              </Button>
+            </div>
           </div>
         </div>
       ) : (
-        <QueueTable toolId={tool.id} mode={tool.mode} />
+        <QueueTable toolId={tool.id} mode={tool.mode} showSizes={showSizes} />
       )}
 
       <BatchBar
@@ -218,6 +256,10 @@ export function ToolWorkspace({
         options={options}
         rules={rules}
         startLabel={startLabel}
+        plan={plan}
+        nextStep={nextStep}
+        showSizes={showSizes}
+        startRef={startRef}
         onMessage={(text) => setNotice(text === null ? null : { text, tone: 'warn' })}
       />
 

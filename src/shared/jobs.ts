@@ -18,6 +18,7 @@ export type ResultCode =
   | 'not-protected'
   // PDF Compress
   | 'password-protected'
+  | 'restricted'
   | 'signed'
   // Any tool that drives a bundled command-line engine
   | 'engine-missing'
@@ -46,6 +47,12 @@ export interface Job {
   detail?: string;
   /** Done, but with a caveat worth showing (e.g. target size not reached). */
   warning?: boolean;
+  /**
+   * The tag of the run that last processed this file (see `batch.start`).
+   * It lets a tool offer to try a file again only when something that could
+   * change the result has changed since: another password, a stronger level.
+   */
+  ranWith?: string;
 }
 
 /**

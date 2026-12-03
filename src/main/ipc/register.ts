@@ -8,12 +8,16 @@ import {
   type OpenDialogOptions,
 } from 'electron';
 import type { z } from 'zod';
+import type { AddonResult } from '@shared/addons';
 import type { AppInfo } from '@shared/api';
 import { CH, type LinkKey } from '@shared/channels';
 import type { AddResult } from '@shared/jobs';
 import type { Settings } from '@shared/settings';
 import { getTool, type ToolId } from '@shared/tools';
+import { ADDONS, CATALOG, programFileName } from '../addons/definitions';
+import type { AddonManager } from '../addons/manager';
 import type { JobManager } from '../jobs/job-manager';
+import { REPOSITORY } from '../project';
 import type { SecretVault } from '../secrets';
 import type { SettingsStore } from '../settings';
 import { Args } from './schemas';
@@ -22,6 +26,7 @@ export interface IpcContext {
   jobs: JobManager;
   settings: SettingsStore;
   secrets: SecretVault;
+  addons: AddonManager;
   getWindow(): BrowserWindow | null;
   /** True only for the app's own page. */
   isAppPage(url: string): boolean;
@@ -29,13 +34,15 @@ export interface IpcContext {
 }
 
 // Fixed destinations; the renderer can only choose a key.
-// TODO(rename): update when the repository is renamed to `file-utilities`.
-const REPOSITORY = 'https://github.com/razorsharpshady/file-ulilities';
 const LINKS: Record<LinkKey, string> = {
   repository: REPOSITORY,
   releases: `${REPOSITORY}/releases`,
   license: `${REPOSITORY}/blob/main/LICENSE`,
+  addonFiles: `${REPOSITORY}/releases/tag/${CATALOG.ffmpeg?.release ?? ''}`,
+  ffmpegLegal: 'https://ffmpeg.org/legal.html',
 };
+
+const BACKED_OUT: AddonResult = { ok: false, cancelled: true };
 
 export function registerIpc(ctx: IpcContext): void {
   const assertTrusted = (event: IpcMainInvokeEvent): void => {
@@ -117,8 +124,8 @@ export function registerIpc(ctx: IpcContext): void {
   handle(CH.queueSort, Args.sort, ([toolId, mode]) => ctx.jobs.sort(toolId, mode));
 
   // Batch
-  handle(CH.batchStart, Args.batchStart, ([toolId, options, rules]) =>
-    ctx.jobs.start(toolId, options, rules),
+  handle(CH.batchStart, Args.batchStart, ([toolId, options, rules, runTag]) =>
+    ctx.jobs.start(toolId, options, rules, runTag),
   );
   handle(CH.batchPause, Args.tool, ([toolId]) => ctx.jobs.pause(toolId));
   handle(CH.batchResume, Args.tool, ([toolId]) => ctx.jobs.resume(toolId));
@@ -143,10 +150,55 @@ export function registerIpc(ctx: IpcContext): void {
     return true;
   });
 
-  // Session passwords: the window can add, count and clear, never read.
-  handle(CH.secretsAdd, Args.secretAdd, ([toolId, secret]) => ctx.secrets.add(toolId, secret));
-  handle(CH.secretsCount, Args.tool, ([toolId]) => ctx.secrets.count(toolId));
+  // Session passwords: kept in memory here for the workers, never saved.
+  handle(CH.secretsSet, Args.secretsSet, ([toolId, secrets]) => ctx.secrets.set(toolId, secrets));
   handle(CH.secretsClear, Args.tool, ([toolId]) => ctx.secrets.clear(toolId));
+
+  // Add-ons. The window names an add-on and nothing else: which address is
+  // fetched, which file is unpacked and which program is run are all decided
+  // here, from the app's own catalogue and from pickers the user answers.
+  const pickFor = async (
+    options: OpenDialogOptions,
+    then: (path: string) => Promise<AddonResult>,
+  ): Promise<AddonResult> => {
+    const win = ctx.getWindow();
+    if (!win) return BACKED_OUT;
+    const result = await dialog.showOpenDialog(win, { ...options, properties: ['openFile'] });
+    const path = result.filePaths[0];
+    return result.canceled || !path ? BACKED_OUT : then(path);
+  };
+  handle(CH.addonsList, Args.none, () => ctx.addons.list());
+  handle(CH.addonsDownload, Args.addon, ([id]) => ctx.addons.download(id));
+  handle(CH.addonsCancel, Args.addon, ([id]) => ctx.addons.cancel(id));
+  handle(CH.addonsImport, Args.addon, ([id]) =>
+    pickFor(
+      {
+        title: `Import ${ADDONS[id].title}`,
+        filters: [{ name: 'ZIP archive', extensions: ['zip'] }],
+      },
+      (path) => ctx.addons.importArchive(id, path),
+    ),
+  );
+  handle(CH.addonsUseOwn, Args.addon, ([id]) => {
+    const main = ADDONS[id].programs[0]!.name;
+    return pickFor(
+      {
+        title: `Choose ${programFileName(main, process.platform)}`,
+        // On Windows a program has an extension to filter by; elsewhere it has none.
+        filters:
+          process.platform === 'win32' ? [{ name: 'Programs', extensions: ['exe'] }] : undefined,
+      },
+      (path) => ctx.addons.useOwn(id, path),
+    );
+  });
+  handle(CH.addonsUseFound, Args.addon, ([id]) => ctx.addons.useFound(id));
+  handle(CH.addonsRemove, Args.addon, ([id]) => ctx.addons.remove(id));
+  handle(CH.addonsReveal, Args.addon, ([id]) => {
+    const path = ctx.addons.revealPathOf(id);
+    if (!path) return false;
+    shell.showItemInFolder(path);
+    return true;
+  });
 
   // Settings
   handle(CH.settingsGet, Args.none, () => ctx.settings.get());

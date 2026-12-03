@@ -74,6 +74,8 @@ interface ToolState {
   phase: BatchPhase;
   options: unknown;
   rules: OutputRules;
+  /** Recorded on each file the current run touches (see `Job.ranWith`). */
+  runTag?: string;
   running: Map<string, RunningTask>;
   /** Normalised output paths promised to jobs in the current batch. */
   reserved: Set<string>;
@@ -303,7 +305,7 @@ export class JobManager {
 
   // ── Batch control ──────────────────────────────────────────────────────
 
-  start(toolId: ToolId, rawOptions: unknown, rules: OutputRules): StartResult {
+  start(toolId: ToolId, rawOptions: unknown, rules: OutputRules, runTag?: string): StartResult {
     const st = this.tools[toolId];
     const tool = getTool(toolId);
     if (st.phase === 'running' || st.phase === 'pausing') {
@@ -334,6 +336,7 @@ export class JobManager {
 
     st.options = parsed.data;
     st.rules = rules;
+    st.runTag = runTag;
     st.error = undefined;
     if (tool.mode === 'aggregate') st.result = undefined;
     // Rebuild from display order so moves made while idle are honoured, and
@@ -444,6 +447,7 @@ export class JobManager {
     });
     if (!plan.ok) {
       const status = plan.code === 'output-exists' ? 'skipped' : 'failed';
+      job.ranWith = st.runTag;
       this.applyOutcome(st, job, { status, code: plan.code, detail: plan.detail }, '');
       return true;
     }
@@ -451,6 +455,7 @@ export class JobManager {
     st.reserved.add(this.key(plan.path));
     this.setStatus(st, job, 'processing');
     job.progress = 0;
+    job.ranWith = st.runTag;
     const taskId = this.deps.newId();
     const task: RunningTask = {
       handle: { abort: () => undefined },
@@ -505,6 +510,7 @@ export class JobManager {
     for (const job of inputs) {
       this.setStatus(st, job, 'processing');
       job.progress = 0;
+      job.ranWith = st.runTag;
     }
     const taskId = this.deps.newId();
     const task: RunningTask = {

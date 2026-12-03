@@ -1,4 +1,5 @@
 import { app, type Session } from 'electron';
+import type { DownloadGate } from './addons/net-gate';
 import { isAllowedUrl, isDevServerUrl, parseUrl, type UrlPolicy } from './url-policy';
 
 /**
@@ -6,7 +7,7 @@ import { isAllowedUrl, isDevServerUrl, parseUrl, type UrlPolicy } from './url-po
  * `globalThis` so the end-to-end test can assert that nothing tried to
  * leave the machine.
  */
-export const networkLog: { blocked: string[] } = { blocked: [] };
+export const networkLog: { blocked: string[]; allowed: string[] } = { blocked: [], allowed: [] };
 (globalThis as Record<string, unknown>).__FILE_UTILS_NETLOG__ = networkLog;
 
 /**
@@ -31,15 +32,38 @@ export function applyCommandLineHardening(): void {
 export function hardenSession(session: Session, policy: UrlPolicy): void {
   session.webRequest.onBeforeRequest((details, callback) => {
     const allowed = isAllowedUrl(details.url, policy);
-    if (!allowed && networkLog.blocked.length < 200) {
-      const url = parseUrl(details.url);
-      networkLog.blocked.push(url ? `${url.protocol}//${url.host}` : 'invalid-url');
-    }
+    if (!allowed && networkLog.blocked.length < 200) networkLog.blocked.push(originOf(details.url));
     callback({ cancel: !allowed });
   });
   session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   session.setPermissionCheckHandler(() => false);
   session.setSpellCheckerEnabled(false);
+  session.on('will-download', (event) => event.preventDefault());
+}
+
+const originOf = (rawUrl: string): string => {
+  const url = parseUrl(rawUrl);
+  return url ? `${url.protocol}//${url.host}` : 'invalid-url';
+};
+
+/**
+ * The session add-on downloads run in. It is separate from the window's, has
+ * no cookies or cache to carry anything between runs, and lets a request out
+ * only while the gate is open (a download the user asked for is in progress)
+ * and only to the mirror's own hosts. Each step of a redirect is a request
+ * and is checked like any other.
+ */
+export function hardenDownloadSession(session: Session, gate: DownloadGate): void {
+  session.webRequest.onBeforeRequest((details, callback) => {
+    const allowed = gate.allows(details.url);
+    const log = allowed ? networkLog.allowed : networkLog.blocked;
+    if (log.length < 200) log.push(originOf(details.url));
+    callback({ cancel: !allowed });
+  });
+  // Say who is asking, and nothing about the computer.
+  session.setUserAgent(`FileUtilities/${app.getVersion()}`);
+  session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  session.setPermissionCheckHandler(() => false);
   session.on('will-download', (event) => event.preventDefault());
 }
 

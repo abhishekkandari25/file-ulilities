@@ -1,42 +1,73 @@
-import { stat } from 'node:fs/promises';
-import { extname } from 'node:path';
+import { copyFile, mkdir, rename, rm, stat } from 'node:fs/promises';
+import { dirname, extname } from 'node:path';
 import type { Outcome, SingleTask } from '@shared/engine-protocol';
+import { partialPathFor } from '@shared/output-rules';
 import { candidatePasswords } from '@shared/secrets';
-import { unlockKindForExt } from '@shared/tools/unlock';
+import { UnlockOptionsSchema, unlockKindForExt, type UnlockKind } from '@shared/tools/unlock';
 import type { JobContext } from '../../context';
+import { unlockOffice } from './office';
 import { unlockPdf } from './pdf';
 import type { UnlockResult } from './types';
+import { unlockZip } from './zip';
 
-/** Turns an engine's answer into what the queue shows. All wording lives here. */
+/** Copies a file that was never locked, so the output folder holds the whole set. */
+async function copyAsIs(task: SingleTask): Promise<Outcome> {
+  const partial = partialPathFor(task.outputPath);
+  await mkdir(dirname(task.outputPath), { recursive: true });
+  try {
+    await copyFile(task.inputPath, partial);
+    await rename(partial, task.outputPath);
+  } catch (error) {
+    await rm(partial, { force: true }).catch(() => undefined);
+    throw error;
+  }
+  return {
+    status: 'done',
+    outputBytes: (await stat(task.outputPath)).size,
+    code: 'not-protected',
+    detail: 'Was not locked. Copied as it is.',
+  };
+}
+
+/** Turns an engine's answer into what the list shows. All wording lives here. */
 async function toOutcome(
   result: UnlockResult,
   task: SingleTask,
   suppliedPasswords: number,
+  copyUnprotected: boolean,
+  kind: UnlockKind | undefined,
 ): Promise<Outcome> {
   switch (result.kind) {
     case 'unlocked': {
       const outputBytes = (await stat(task.outputPath)).size;
-      return result.withoutPassword
-        ? {
-            status: 'done',
-            outputBytes,
-            code: 'unlocked-without-password',
-            detail: 'Opened without a password. Its restrictions were removed.',
-          }
-        : { status: 'done', outputBytes };
+      if (!result.withoutPassword) {
+        return result.editProtection
+          ? { status: 'done', outputBytes, detail: 'Edit protection removed as well.' }
+          : { status: 'done', outputBytes };
+      }
+      // Each kind of file is only credited with what was really done to it.
+      // A PDF's print and copy limits are always gone from the copy; an
+      // Office file says whether edit protection was found and taken out.
+      let detail = 'Needed no password.';
+      if (kind === 'pdf') detail = 'Needed no password. Restrictions removed.';
+      else if (result.editProtection) detail = 'Needed no password. Edit protection removed.';
+      return { status: 'done', outputBytes, code: 'unlocked-without-password', detail };
     }
     case 'not-protected':
+      if (copyUnprotected) return copyAsIs(task);
       return {
         status: 'skipped',
         code: 'not-protected',
-        detail: 'Not password-protected, so there was nothing to unlock.',
+        detail: result.editProtectionKept
+          ? 'Opens without a password. Its edit protection cannot be removed.'
+          : 'Already opens without a password.',
       };
     case 'wrong-password':
       if (suppliedPasswords === 0) {
         return {
           status: 'failed',
           code: 'password-needed',
-          detail: 'Needs a password. Add it above, then retry.',
+          detail: 'Type its password above.',
         };
       }
       return {
@@ -45,7 +76,7 @@ async function toOutcome(
         detail:
           suppliedPasswords === 1
             ? 'The password did not open this file.'
-            : `None of the ${suppliedPasswords} passwords opened this file.`,
+            : `None of your ${suppliedPasswords} passwords opened this file.`,
       };
     case 'unsupported':
       return { status: 'failed', code: 'unsupported', detail: result.reason };
@@ -65,6 +96,7 @@ async function toOutcome(
  * protected original is only ever read.
  */
 export async function unlockFile(task: SingleTask, ctx: JobContext): Promise<Outcome> {
+  const options = UnlockOptionsSchema.parse(task.options);
   const passwords = candidatePasswords(ctx.secrets);
   const kind = unlockKindForExt(extname(task.inputPath));
 
@@ -73,8 +105,24 @@ export async function unlockFile(task: SingleTask, ctx: JobContext): Promise<Out
     case 'pdf':
       result = await unlockPdf(task.inputPath, task.outputPath, passwords, ctx);
       break;
+    case 'office':
+    case 'office-legacy':
+      result = await unlockOffice(
+        task.inputPath,
+        task.outputPath,
+        passwords,
+        ctx,
+        kind === 'office',
+        (fraction) => ctx.progress(task.jobId, fraction),
+      );
+      break;
+    case 'zip':
+      result = await unlockZip(task.inputPath, task.outputPath, passwords, ctx, (fraction) =>
+        ctx.progress(task.jobId, fraction),
+      );
+      break;
     default:
-      result = { kind: 'unsupported', reason: 'This kind of file cannot be unlocked yet.' };
+      result = { kind: 'unsupported', reason: 'This kind of file cannot be unlocked.' };
   }
-  return toOutcome(result, task, ctx.secrets.length);
+  return toOutcome(result, task, passwords.length, options.copyUnprotected, kind);
 }

@@ -26,20 +26,36 @@ export const CH = {
   outputOpen: 'output:open',
   outputRevealResult: 'output:reveal-result',
 
-  secretsAdd: 'secrets:add',
-  secretsCount: 'secrets:count',
+  secretsSet: 'secrets:set',
   secretsClear: 'secrets:clear',
 
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
+
+  addonsList: 'addons:list',
+  addonsDownload: 'addons:download',
+  addonsCancel: 'addons:cancel',
+  addonsImport: 'addons:import',
+  addonsUseOwn: 'addons:use-own',
+  addonsUseFound: 'addons:use-found',
+  addonsRemove: 'addons:remove',
+  addonsReveal: 'addons:reveal',
 
   appInfo: 'app:info',
   appOpenLink: 'app:open-link',
 
   evJobsUpdate: 'event:jobs-update',
   evBatchState: 'event:batch-state',
+  evAddonState: 'event:addon-state',
 } as const;
 
 /** External pages the app may hand to the system browser, by key only. */
-export const LINK_KEYS = ['repository', 'releases', 'license'] as const;
+export const LINK_KEYS = [
+  'repository',
+  'releases',
+  'license',
+  /** The release that holds the add-on files, their licence and their source. */
+  'addonFiles',
+  'ffmpegLegal',
+] as const;
 export type LinkKey = (typeof LINK_KEYS)[number];

@@ -6,10 +6,18 @@
  * engine's output that could contain one.
  */
 export type UnlockResult =
-  /** An unprotected copy was written to the output path. */
-  | { kind: 'unlocked'; withoutPassword: boolean }
-  /** The file has no password. Nothing was written. */
-  | { kind: 'not-protected' }
+  /**
+   * An unprotected copy was written to the output path. `editProtection` is
+   * set when an Office file's "password to modify", sheet protection or the
+   * like was found inside and taken out as well.
+   */
+  | { kind: 'unlocked'; withoutPassword: boolean; editProtection?: boolean }
+  /**
+   * The file opens without a password and holds nothing this tool removes.
+   * Nothing was written. `editProtectionKept` marks an old-format Office file
+   * that is protected against editing, which cannot be undone here.
+   */
+  | { kind: 'not-protected'; editProtectionKept?: boolean }
   /** `tried` passwords were attempted and none opened it (0 = none were supplied). */
   | { kind: 'wrong-password'; tried: number }
   /** Protected in a way this tool cannot remove. `reason` is shown to the user. */

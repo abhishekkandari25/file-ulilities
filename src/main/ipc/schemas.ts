@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { ADDON_IDS } from '@shared/addons';
 import { LINK_KEYS } from '@shared/channels';
 import { SORT_MODES } from '@shared/jobs';
 import { OutputRulesSchema } from '@shared/output-rules';
-import { MAX_SECRET_LENGTH } from '@shared/secrets';
+import { MAX_SECRET_LENGTH, MAX_SECRETS } from '@shared/secrets';
 import { SettingsPatchSchema } from '@shared/settings';
 import { TOOL_IDS } from '@shared/tools';
 
@@ -18,10 +19,10 @@ export const Args = {
   ids: z.tuple([toolId, z.array(id).max(200_000)]),
   moveTo: z.tuple([toolId, id, z.number().int().min(0).max(1_000_000)]),
   sort: z.tuple([toolId, z.enum(SORT_MODES)]),
-  batchStart: z.tuple([toolId, z.unknown(), OutputRulesSchema]),
+  batchStart: z.tuple([toolId, z.unknown(), OutputRulesSchema, z.string().max(200).optional()]),
   job: z.tuple([toolId, id]),
-  // Length is checked again by the vault, which also explains a refusal.
-  secretAdd: z.tuple([toolId, z.string().max(MAX_SECRET_LENGTH * 4)]),
+  secretsSet: z.tuple([toolId, z.array(z.string().max(MAX_SECRET_LENGTH)).max(MAX_SECRETS)]),
   settingsSet: z.tuple([SettingsPatchSchema]),
+  addon: z.tuple([z.enum(ADDON_IDS)]),
   openLink: z.tuple([z.enum(LINK_KEYS)]),
 } as const;

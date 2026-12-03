@@ -1,16 +1,26 @@
-import { FolderOpen, Pause, Play, Square } from 'lucide-react';
-import { useMemo } from 'react';
+import { ExternalLink, FolderOpen, Pause, Play, Square } from 'lucide-react';
+import { useEffect, useMemo, type RefObject } from 'react';
 import { formatBytes, formatReduction } from '@shared/format';
 import type { OutputRules } from '@shared/output-rules';
 import type { AnyToolManifest } from '@shared/tools';
-import { computeStats, useQueueStore } from '../store/queue';
-import { Button } from './ui';
+import { computeStats, useQueueStore, type QueueStats } from '../store/queue';
+import { lookOf } from '../tools/look';
+import { plural, type BatchSituation, type NextStep, type RunPlan } from './batch';
+import { Button, cx } from './ui';
 
 interface BatchBarProps {
   tool: AnyToolManifest;
   options: unknown;
   rules: OutputRules;
-  startLabel: string;
+  /** The main button's words; given how many rows it would process. */
+  startLabel: string | ((situation: BatchSituation) => string);
+  plan?: RunPlan;
+  /** The tool's advice for the current situation, if it has any. */
+  nextStep?(situation: BatchSituation): NextStep | null;
+  /** Whether sizes before and after mean anything for this tool. */
+  showSizes: boolean;
+  /** Lets the options panel start the batch, e.g. on Enter in a field. */
+  startRef: RefObject<() => void>;
   onMessage(message: string | null): void;
 }
 
@@ -18,8 +28,47 @@ function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
-/** Summary of the queue on the left, batch controls on the right. */
-export function BatchBar({ tool, options, rules, startLabel, onMessage }: BatchBarProps) {
+const STATUS_ORDER = { done: 0, skipped: 1, failed: 2, queued: 3, processing: 3 } as const;
+
+/** "5 files · 3 unlocked · 2 wrong password", in the tool's own words. */
+function summarise(stats: QueueStats, showSizes: boolean): string[] {
+  if (stats.total === 0) return [];
+  const parts = [plural(stats.total, 'file')];
+  const words = new Map<string, number>();
+  const groups = [...stats.outcomes].sort(
+    (a, b) => STATUS_ORDER[a.sample.status] - STATUS_ORDER[b.sample.status],
+  );
+  for (const { sample, count } of groups) {
+    const word = lookOf(sample).label.toLowerCase();
+    words.set(word, (words.get(word) ?? 0) + count);
+  }
+  for (const [word, count] of words) parts.push(`${count} ${word}`);
+  if (showSizes && stats.bytesBefore > 0) {
+    const saved = stats.bytesBefore - stats.bytesAfter;
+    parts.push(
+      saved >= 0
+        ? `saved ${formatBytes(saved)} (${formatReduction(stats.bytesBefore, stats.bytesAfter)})`
+        : `grew by ${formatBytes(-saved)}`,
+    );
+  }
+  return parts;
+}
+
+/**
+ * Summary of the queue and what to do next on the left; the batch controls,
+ * ending in the one main button, on the right.
+ */
+export function BatchBar({
+  tool,
+  options,
+  rules,
+  startLabel,
+  plan,
+  nextStep,
+  showSizes,
+  startRef,
+  onMessage,
+}: BatchBarProps) {
   const queue = useQueueStore((state) => state.tools[tool.id]);
   const stats = useMemo(() => computeStats(queue), [queue]);
   const { phase, result, error } = queue.batch;
@@ -27,33 +76,51 @@ export function BatchBar({ tool, options, rules, startLabel, onMessage }: BatchB
   const aggregate = tool.mode === 'aggregate';
   const finished = stats.done + stats.skipped + stats.failed;
   const active = phase !== 'idle';
+
+  // Finished rows that the settings as they are now could change the result of.
+  const retryable = plan?.retryable;
+  const retryIds = useMemo(() => {
+    if (!retryable) return [];
+    const ids: string[] = [];
+    for (const id of queue.order) {
+      const job = queue.jobs[id];
+      if (job && (job.status === 'failed' || job.status === 'skipped') && retryable(job)) {
+        ids.push(id);
+      }
+    }
+    return ids;
+  }, [queue, retryable]);
+
   // One output from the whole list: finished rows are combined again, so the
   // list can be re-ordered or added to and the output re-made.
-  const startable = aggregate ? stats.queued + stats.done : stats.queued;
+  const waiting = aggregate ? stats.queued + stats.done : stats.queued;
+  const situation: BatchSituation = {
+    stats,
+    active,
+    startable: waiting + retryIds.length,
+    retrying: retryIds.length,
+  };
   // Options that are valid but would change nothing: say why instead of running.
   const problem = useMemo(() => tool.validate?.(options) ?? null, [tool, options]);
+  const canStart = phase === 'idle' && situation.startable > 0 && problem === null;
 
   const start = async (): Promise<void> => {
+    if (!canStart) return;
     onMessage(null);
-    const response = await api.batch.start(tool.id, options, rules);
+    await plan?.prepare?.();
+    if (retryIds.length > 0) await api.queue.retry(tool.id, retryIds);
+    const response = await api.batch.start(tool.id, options, rules, plan?.tag);
     if (!response.ok) onMessage(response.error);
   };
+  // Always the latest closure, so a caller never starts with stale options.
+  useEffect(() => {
+    startRef.current = () => void start();
+  });
 
-  const parts: string[] = [];
-  if (stats.total > 0) {
-    parts.push(`${stats.total} ${stats.total === 1 ? 'file' : 'files'}`);
-    if (stats.done > 0) parts.push(`${stats.done} done`);
-    if (stats.skipped > 0) parts.push(`${stats.skipped} skipped`);
-    if (stats.failed > 0) parts.push(`${stats.failed} failed`);
-    if (stats.bytesBefore > 0) {
-      const saved = stats.bytesBefore - stats.bytesAfter;
-      parts.push(
-        saved >= 0
-          ? `saved ${formatBytes(saved)} (${formatReduction(stats.bytesBefore, stats.bytesAfter)})`
-          : `grew by ${formatBytes(-saved)}`,
-      );
-    }
-  }
+  const summary = summarise(stats, showSizes);
+  const advice = error || (problem && situation.startable > 0) ? null : nextStep?.(situation);
+  const label = typeof startLabel === 'function' ? startLabel(situation) : startLabel;
+  const doneId = !aggregate && !active ? stats.firstDoneId : undefined;
 
   return (
     <footer className="shrink-0 border-t border-line bg-panel">
@@ -67,14 +134,14 @@ export function BatchBar({ tool, options, rules, startLabel, onMessage }: BatchB
       </div>
       <div className="flex items-center gap-3 px-4 py-2.5">
         <div className="min-w-0 flex-1" aria-live="polite">
-          <div className="truncate text-[13px] text-muted">
+          <div className="truncate text-[13px] text-muted" data-testid="summary">
             {phase === 'pausing'
               ? `Pausing… ${stats.processing} still finishing`
               : phase === 'paused'
                 ? `Paused · ${stats.queued} waiting`
-                : parts.length > 0
-                  ? parts.join(' · ')
-                  : 'Queue is empty'}
+                : summary.length > 0
+                  ? summary.join(' · ')
+                  : 'Nothing added yet'}
           </div>
           {aggregate && result && (
             <div className="mt-0.5 flex items-center gap-2 text-[13px]">
@@ -93,8 +160,21 @@ export function BatchBar({ tool, options, rules, startLabel, onMessage }: BatchB
             </div>
           )}
           {error && <div className="mt-0.5 truncate text-[13px] text-bad">{error}</div>}
-          {problem && !active && startable > 0 && (
+          {problem && !active && situation.startable > 0 && (
             <div className="mt-0.5 truncate text-[13px] text-warn">{problem}</div>
+          )}
+          {advice && (
+            <div
+              data-testid="next-step"
+              title={advice.text}
+              className={cx(
+                // The one instruction on the screen: allowed a second line, never cut short.
+                'mt-0.5 line-clamp-2 text-[13px] leading-snug',
+                advice.tone === 'warn' ? 'font-medium text-warn' : 'text-fg',
+              )}
+            >
+              {advice.text}
+            </div>
           )}
         </div>
 
@@ -105,6 +185,24 @@ export function BatchBar({ tool, options, rules, startLabel, onMessage }: BatchB
         >
           Clear completed
         </Button>
+
+        {doneId && stats.done === 1 && (
+          <Button
+            icon={<ExternalLink size={13} />}
+            title="Open the finished file"
+            onClick={() => void api.output.open(tool.id, doneId)}
+          >
+            Open
+          </Button>
+        )}
+        {doneId && (
+          <Button
+            icon={<FolderOpen size={14} />}
+            onClick={() => void api.output.reveal(tool.id, doneId)}
+          >
+            Show in folder
+          </Button>
+        )}
 
         {active && (
           <Button
@@ -136,10 +234,10 @@ export function BatchBar({ tool, options, rules, startLabel, onMessage }: BatchB
           <Button
             variant="primary"
             icon={<Play size={14} />}
-            disabled={startable === 0 || problem !== null}
+            disabled={!canStart}
             onClick={() => void start()}
           >
-            {startLabel}
+            {label}
           </Button>
         )}
       </div>

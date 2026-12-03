@@ -1,0 +1,34 @@
+{
+  "ffmpeg": {
+    "version": "9.1",
+    "release": "addons-ffmpeg-9.1-1",
+    "licence": "GNU General Public License, version 3 or later",
+    "built": "2026-12-03",
+    "source": [
+      "FFmpeg itself: https://github.com/FFmpeg/FFmpeg/tree/b19b76de55 (the release/9.1 branch)",
+      "The build scripts, which name the exact version of every library compiled in: https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/451e14d68f79cb7aa7916ff7f50961fc306ffb1f"
+    ],
+    "targets": {
+      "win-x64": {
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-03-12-48/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip",
+        "sha256": "f1e4352a347a840c363accc45c979cbafe9ce45e2bf2ed79aa774db582fd813a",
+        "keep": ["bin/ffmpeg.exe", "bin/ffprobe.exe", "bin/*.dll", "LICENSE.txt"]
+      },
+      "win-arm64": {
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-03-12-48/ffmpeg-n9.1-7-gb19b76de55-winarm64-gpl-shared-9.1.zip",
+        "sha256": "7ddd219274e3f867965da3b32e1775f814e087f33b39953f6976dacd04c107d4",
+        "keep": ["bin/ffmpeg.exe", "bin/ffprobe.exe", "bin/*.dll", "LICENSE.txt"]
+      },
+      "linux-x64": {
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-03-12-48/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz",
+        "sha256": "8ad2a4b59a8b5021fdf9c62738df697a7e3cf366f2369ca2049bf8e8a6967223",
+        "keep": ["bin/ffmpeg", "bin/ffprobe", "LICENSE.txt"]
+      },
+      "linux-arm64": {
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-03-12-48/ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1.tar.xz",
+        "sha256": "f24a25596d73e0ef7138b8b9eb368a1537f415be69ef0c0a34feee67c4af6e94",
+        "keep": ["bin/ffmpeg", "bin/ffprobe", "LICENSE.txt"]
+      }
+    }
+  }
+}

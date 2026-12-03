@@ -5,15 +5,17 @@ import { APP_NAV, TOOL_NAV, type NavItem, type PageId } from './nav';
 function NavButton({
   item,
   current,
-  busy,
   onSelect,
 }: {
   item: NavItem;
   current: boolean;
-  busy: boolean;
   onSelect(id: PageId): void;
 }) {
   const Icon = item.icon;
+  // Work carries on while another page is open; the dot says where.
+  const busy = useQueueStore(
+    (state) => item.tools?.some((id) => state.tools[id].batch.phase !== 'idle') ?? false,
+  );
   return (
     <button
       type="button"
@@ -38,13 +40,6 @@ function NavButton({
 }
 
 export function NavRail({ page, onSelect }: { page: PageId; onSelect(id: PageId): void }) {
-  // The Images entry covers both image tools.
-  const imagesBusy = useQueueStore(
-    (state) =>
-      state.tools.images.batch.phase !== 'idle' ||
-      state.tools['images-to-pdf'].batch.phase !== 'idle',
-  );
-
   return (
     <nav
       aria-label="Tools"
@@ -56,24 +51,12 @@ export function NavRail({ page, onSelect }: { page: PageId; onSelect(id: PageId)
       </div>
       <div className="flex flex-col gap-0.5">
         {TOOL_NAV.map((item) => (
-          <NavButton
-            key={item.id}
-            item={item}
-            current={page === item.id}
-            busy={item.id === 'images' && imagesBusy}
-            onSelect={onSelect}
-          />
+          <NavButton key={item.id} item={item} current={page === item.id} onSelect={onSelect} />
         ))}
       </div>
       <div className="mt-auto flex flex-col gap-0.5 border-t border-line pt-2.5">
         {APP_NAV.map((item) => (
-          <NavButton
-            key={item.id}
-            item={item}
-            current={page === item.id}
-            busy={false}
-            onSelect={onSelect}
-          />
+          <NavButton key={item.id} item={item} current={page === item.id} onSelect={onSelect} />
         ))}
       </div>
     </nav>

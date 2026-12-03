@@ -2,28 +2,18 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import {
-  _electron as electron,
-  expect,
-  test,
-  type ElectronApplication,
-  type Page,
-} from '@playwright/test';
+import { join } from 'node:path';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import sharp from 'sharp';
+import { launchApp } from './launch';
 
 // Drives the built app (run `npm run build` first; `npm run test:e2e` does both).
-//
-// Set FILE_UTILS_E2E_EXECUTABLE to a packaged executable to run the same suite
-// against it. That build must keep the inspector fuse on, or Playwright cannot
-// attach: `npm run package -- -c.electronFuses.enableNodeCliInspectArguments=true`.
+// See launch.ts for running the same suite against a packaged build.
 
 // libvips keeps files it has read open, which stops Windows deleting them afterwards.
 sharp.cache(false);
 
-const projectRoot = resolve(__dirname, '..');
-const packagedExecutable = process.env.FILE_UTILS_E2E_EXECUTABLE;
 // Optional: a real HEIC photo. HEVC cannot be encoded here, so none is generated.
 const heicSample = process.env.FILE_UTILS_HEIC_SAMPLE;
 let app: ElectronApplication;
@@ -80,27 +70,7 @@ test.beforeAll(async () => {
     '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="#1050c0"/></svg>',
   );
 
-  // Never the dev server: this suite tests the built app.
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && key !== 'ELECTRON_RENDERER_URL') env[key] = value;
-  }
-  // A throwaway profile, for packaged builds too. Without it the suite would
-  // read, and its option-changing tests would overwrite, the real settings of
-  // whoever runs it.
-  const profile = join(dir, 'profile');
-  const profileArg = `--user-data-dir=${profile}`;
-  app = await electron.launch(
-    packagedExecutable
-      ? { executablePath: packagedExecutable, args: [profileArg], env }
-      : { args: ['.', profileArg], cwd: projectRoot, env },
-  );
-  const userData = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'));
-  if (resolve(userData).toLowerCase() !== resolve(profile).toLowerCase()) {
-    await app.close();
-    throw new Error(`Refusing to run against a real profile: ${userData}`);
-  }
-  page = await app.firstWindow();
+  ({ app, page } = await launchApp(dir));
   await expect(page.getByText('Drop images or folders here')).toBeVisible();
 });
 
@@ -321,7 +291,18 @@ test('the renderer is sandboxed and validated', async () => {
     hasRequire: false,
     hasProcess: false,
     popup: 'denied',
-    apiKeys: ['app', 'batch', 'dialog', 'on', 'output', 'pathForFile', 'queue', 'settings'],
+    apiKeys: [
+      'addons',
+      'app',
+      'batch',
+      'dialog',
+      'on',
+      'output',
+      'pathForFile',
+      'queue',
+      'secrets',
+      'settings',
+    ],
     fetchResult: 'blocked',
     badCall: 'rejected',
   });
@@ -352,7 +333,7 @@ test('nothing tried to leave the machine, and the block is live', async () => {
 });
 
 test('other pages render', async () => {
-  await page.getByRole('navigation').getByRole('button', { name: 'Unlock' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Video' }).click();
   await expect(page.getByText('Not available yet')).toBeVisible();
   await page.getByRole('navigation').getByRole('button', { name: 'About & Privacy' }).click();
   await expect(page.getByText(/Every file is processed on this computer/)).toBeVisible();

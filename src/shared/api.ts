@@ -1,7 +1,7 @@
+import type { AddonId, AddonResult, AddonState } from './addons';
 import type { LinkKey } from './channels';
 import type { AddResult, BatchState, JobsUpdate, Snapshot, SortMode, StartResult } from './jobs';
 import type { OutputRules } from './output-rules';
-import type { AddSecretResult } from './secrets';
 import type { Settings, SettingsPatch } from './settings';
 import type { ToolId } from './tools/types';
 
@@ -44,7 +44,16 @@ export interface Api {
   };
 
   batch: {
-    start(toolId: ToolId, options: unknown, rules: OutputRules): Promise<StartResult>;
+    /**
+     * `runTag` is recorded on every file this run touches, so the window can
+     * later tell what a file was tried with (which passwords, which level).
+     */
+    start(
+      toolId: ToolId,
+      options: unknown,
+      rules: OutputRules,
+      runTag?: string,
+    ): Promise<StartResult>;
     pause(toolId: ToolId): Promise<void>;
     resume(toolId: ToolId): Promise<void>;
     cancel(toolId: ToolId): Promise<void>;
@@ -58,14 +67,33 @@ export interface Api {
   };
 
   /**
-   * Session passwords. Write-only from the window: one can be added and the
-   * list can be counted or cleared, but never read back. Held in memory in
-   * the main process and gone when the app quits.
+   * Session passwords. The window holds what the user typed and sends the
+   * whole list whenever it changes; the main process keeps it in memory for
+   * the workers. Nothing is ever saved, and it is gone when the app closes.
    */
   secrets: {
-    add(toolId: ToolId, secret: string): Promise<AddSecretResult>;
-    count(toolId: ToolId): Promise<number>;
+    /** Replaces the list. Resolves to how many passwords were kept. */
+    set(toolId: ToolId, secrets: string[]): Promise<number>;
     clear(toolId: ToolId): Promise<void>;
+  };
+
+  /**
+   * Optional programs the tools can use. The window only ever names an
+   * add-on: addresses, files and folders are chosen in the main process.
+   */
+  addons: {
+    list(): Promise<AddonState[]>;
+    /** Fetches the pinned build. The only thing in the app that goes online. */
+    download(id: AddonId): Promise<AddonResult>;
+    cancel(id: AddonId): Promise<void>;
+    /** Opens a picker for an archive fetched elsewhere, then installs it. */
+    importArchive(id: AddonId): Promise<AddonResult>;
+    /** Opens a picker for a program already on this computer, then uses it. */
+    useOwn(id: AddonId): Promise<AddonResult>;
+    /** Uses the copy the app found on this computer. */
+    useFound(id: AddonId): Promise<AddonResult>;
+    remove(id: AddonId): Promise<AddonResult>;
+    reveal(id: AddonId): Promise<boolean>;
   };
 
   settings: {
@@ -82,5 +110,6 @@ export interface Api {
   on: {
     jobsUpdate(listener: (update: JobsUpdate) => void): () => void;
     batchState(listener: (state: BatchState) => void): () => void;
+    addonState(listener: (state: AddonState) => void): () => void;
   };
 }

@@ -5,25 +5,20 @@
 export const MAX_SECRETS = 20;
 export const MAX_SECRET_LENGTH = 1024;
 
-export type AddSecretResult =
-  | { ok: true; count: number }
-  | { ok: false; count: number; reason: 'empty' | 'duplicate' | 'full' | 'too-long' };
-
 /**
- * The passwords to try for one file, in order. A password pasted with a stray
- * space or line break around it is the most common reason a correct password
- * "does not work", so each one is also tried without its surrounding
- * whitespace. Passwords are never altered in any other way.
+ * The passwords to try for one file, in order: exactly what the user typed.
+ * Nothing is guessed or varied. Only two things are tidied: a line break
+ * picked up by a paste (it can never be part of a password) and repeats.
+ * A stray space is the user's to fix; the password box points it out.
  */
 export function candidatePasswords(secrets: readonly string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const secret of secrets) {
-    for (const candidate of [secret, secret.trim()]) {
-      if (candidate === '' || seen.has(candidate)) continue;
-      seen.add(candidate);
-      out.push(candidate);
-    }
+    const candidate = secret.replace(/[\r\n]+/g, '');
+    if (candidate === '' || seen.has(candidate)) continue;
+    seen.add(candidate);
+    out.push(candidate);
   }
   return out;
 }

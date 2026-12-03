@@ -6,11 +6,17 @@ import { AddOnsPage } from './pages/AddOnsPage';
 import { PlannedPage } from './pages/PlannedPage';
 import { useSettingsStore } from './store/settings';
 import { ImagesPage } from './tools/images/ImagesPage';
+import { PdfCompressPage } from './tools/pdf-compress/PdfCompressPage';
+import { UnlockPage } from './tools/unlock/UnlockPage';
 
 function Page({ page }: { page: PageId }) {
   switch (page) {
     case 'images':
       return <ImagesPage />;
+    case 'unlock':
+      return <UnlockPage />;
+    case 'pdf-compress':
+      return <PdfCompressPage />;
     case 'add-ons':
       return <AddOnsPage />;
     case 'about':

@@ -1,0 +1,28 @@
+{
+  "ffmpeg": {
+    "version": "9.1",
+    "release": "addons-ffmpeg-9.1-1",
+    "targets": {
+      "linux-arm64": {
+        "file": "ffmpeg-9.1-linux-arm64.zip",
+        "bytes": 127625663,
+        "sha256": "5372a94102d71da81a79b34c31aa2bbcb00ffb7df2e9f62a264184cf179b642c"
+      },
+      "linux-x64": {
+        "file": "ffmpeg-9.1-linux-x64.zip",
+        "bytes": 142081506,
+        "sha256": "9351dc7f0303e709910a2a17be858e7086183a90cbcecb598a7d63a8c342b922"
+      },
+      "win-arm64": {
+        "file": "ffmpeg-9.1-win-arm64.zip",
+        "bytes": 55127916,
+        "sha256": "3ddb6cdff07649a4f34cb413a145ec99ba37d7270a96d9044fdde762a8c6e599"
+      },
+      "win-x64": {
+        "file": "ffmpeg-9.1-win-x64.zip",
+        "bytes": 77908332,
+        "sha256": "db82bea6b8b22806400368afc2d36e505050d77656201fae329d8a7a3203f018"
+      }
+    }
+  }
+}

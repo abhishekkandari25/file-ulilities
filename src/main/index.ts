@@ -2,18 +2,28 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
-import { join } from 'node:path';
-import { app, BrowserWindow, Menu, nativeTheme, session } from 'electron';
+import { delimiter, join } from 'node:path';
+import { app, BrowserWindow, dialog, Menu, nativeTheme, session } from 'electron';
 import { CH } from '@shared/channels';
 import { binFolderName } from '@shared/platform';
 import type { Settings } from '@shared/settings';
 import engineHostPath from '../engine/host?modulePath';
+import { exec } from '../engine/lib/exec';
+import { ADDONS, targetFor } from './addons/definitions';
+import { AddonManager } from './addons/manager';
+import { DownloadGate } from './addons/net-gate';
 import { expandInputs } from './files/expand-inputs';
 import { registerIpc } from './ipc/register';
 import { JobManager, type Activity } from './jobs/job-manager';
 import { WorkerPool } from './jobs/worker-pool';
 import { SecretVault } from './secrets';
-import { applyCommandLineHardening, hardenSession, hardenWebContents } from './security';
+import { ADDON_MIRROR } from './project';
+import {
+  applyCommandLineHardening,
+  hardenDownloadSession,
+  hardenSession,
+  hardenWebContents,
+} from './security';
 import { SettingsStore } from './settings';
 import { isAppPageUrl, type UrlPolicy } from './url-policy';
 
@@ -32,6 +42,7 @@ const binDir = app.isPackaged
 
 let mainWindow: BrowserWindow | null = null;
 let jobs: JobManager | null = null;
+let addons: AddonManager | null = null;
 let quitting = false;
 // Passwords for this session: memory only, gone when the app closes.
 const secrets = new SecretVault();
@@ -144,10 +155,48 @@ if (!app.requestSingleInstanceLock()) {
       onActivity: showActivity,
     });
 
+    // Add-ons. In development and tests only, a stand-in mirror can be named;
+    // a packaged app ignores it. The pinned fingerprints apply either way.
+    const standIn = isDev ? (process.env.FILE_UTILS_ADDON_MIRROR ?? null) : null;
+    const gate = new DownloadGate(standIn ? new URL(standIn).origin : null);
+    const downloads = session.fromPartition('addon-downloads', { cache: false });
+    hardenDownloadSession(downloads, gate);
+    addons = new AddonManager({
+      root: join(app.getPath('userData'), 'addons'),
+      platform: process.platform,
+      definitions: ADDONS,
+      targets: {
+        ffmpeg: targetFor('ffmpeg', process.platform, process.arch, standIn ?? ADDON_MIRROR),
+      },
+      fetch: (url, signal) =>
+        downloads.fetch(url, { signal, credentials: 'omit', cache: 'no-store' }),
+      openGate: () => gate.enter(),
+      run: exec,
+      searchDirs: (process.env.PATH ?? '').split(delimiter),
+      onChange: (state) => send(CH.evAddonState, state),
+      confirmUnverified: async (title) => {
+        const options = {
+          type: 'warning' as const,
+          buttons: ['Cancel', 'Install anyway'],
+          defaultId: 0,
+          cancelId: 0,
+          message: 'This is not the file this app expects',
+          detail: `It does not match the fingerprint this app has for ${title}. It may simply be a different version, but it could also have been tampered with. Install it only if you trust where it came from.`,
+        };
+        const win = mainWindow;
+        const answer = win
+          ? await dialog.showMessageBox(win, options)
+          : await dialog.showMessageBox(options);
+        return answer.response === 1;
+      },
+    });
+    await addons.init();
+
     registerIpc({
       jobs,
       settings,
       secrets,
+      addons,
       getWindow: () => mainWindow,
       isAppPage: (url) => isAppPageUrl(url, policy),
       applySettings,
@@ -170,6 +219,6 @@ if (!app.requestSingleInstanceLock()) {
     if (quitting || !jobs) return;
     event.preventDefault();
     quitting = true;
-    void jobs.shutdown().finally(() => app.quit());
+    void Promise.allSettled([jobs.shutdown(), addons?.shutdown()]).finally(() => app.quit());
   });
 }

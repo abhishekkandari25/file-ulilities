@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { BatchState, Job, JobsUpdate, Snapshot } from '@shared/jobs';
+import type { BatchState, Job, JobsUpdate, ResultCode, Snapshot } from '@shared/jobs';
 import { TOOL_IDS, type ToolId } from '@shared/tools';
 
 export interface ToolQueue {
@@ -88,6 +88,13 @@ export interface QueueStats {
   /** Bytes before/after across finished jobs that produced an output of their own. */
   bytesBefore: number;
   bytesAfter: number;
+  /**
+   * Finished rows grouped by what happened to them, in the order first seen.
+   * One sample row per group is enough to word it (see `tools/look.ts`).
+   */
+  outcomes: Array<{ sample: Job; count: number }>;
+  /** A finished row with an output, for "Show in folder". */
+  firstDoneId?: string;
 }
 
 export function computeStats(queue: ToolQueue): QueueStats {
@@ -100,15 +107,35 @@ export function computeStats(queue: ToolQueue): QueueStats {
     failed: 0,
     bytesBefore: 0,
     bytesAfter: 0,
+    outcomes: [],
   };
+  const groups = new Map<string, { sample: Job; count: number }>();
   for (const id of queue.order) {
     const job = queue.jobs[id];
     if (!job) continue;
     stats[job.status] += 1;
-    if (job.status === 'done' && job.outputBytes !== undefined) {
-      stats.bytesBefore += job.inputBytes;
-      stats.bytesAfter += job.outputBytes;
+    if (job.status === 'queued' || job.status === 'processing') continue;
+    if (job.status === 'done') {
+      stats.firstDoneId ??= job.id;
+      if (job.outputBytes !== undefined) {
+        stats.bytesBefore += job.inputBytes;
+        stats.bytesAfter += job.outputBytes;
+      }
     }
+    const key = `${job.status}|${job.code ?? ''}`;
+    const group = groups.get(key);
+    if (group) group.count += 1;
+    else groups.set(key, { sample: job, count: 1 });
   }
+  stats.outcomes = Array.from(groups.values());
   return stats;
+}
+
+/** How many finished rows ended with one of these result codes. */
+export function countByCode(stats: QueueStats, ...codes: ResultCode[]): number {
+  let count = 0;
+  for (const { sample, count: n } of stats.outcomes) {
+    if (sample.code !== undefined && codes.includes(sample.code)) count += n;
+  }
+  return count;
 }

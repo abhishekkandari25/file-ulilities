@@ -12,50 +12,45 @@ const ROW_HEIGHT = 36;
 const ROW_DRAG_TYPE = 'application/x-file-utilities-row';
 
 type Mode = 'per-file' | 'aggregate';
+/**
+ * Which columns a list has:
+ * - `sizes`: one output per file, and its size against the original matters
+ * - `plain`: one output per file, but size is not the point (an unlocked copy)
+ * - `pages`: every file is a page of one output, in the order shown
+ */
+type Layout = 'sizes' | 'plain' | 'pages';
 
-// One grid template per mode, shared by the header and every row so columns line up.
-const COLUMNS: Record<Mode, string> = {
-  'per-file': 'minmax(180px,1.4fr) 84px 84px 64px minmax(170px,1fr) 104px 84px',
-  aggregate: '58px minmax(180px,1.4fr) 84px minmax(170px,1fr) 104px 108px',
+// One grid template per layout, shared by the header and every row so columns
+// line up. Status gets the room: it carries the reason, and the progress bar.
+const COLUMNS: Record<Layout, string> = {
+  sizes: 'minmax(150px,1fr) 80px 80px 60px minmax(280px,2.2fr) 64px',
+  plain: 'minmax(150px,1fr) 80px minmax(300px,2.2fr) 64px',
+  pages: '58px minmax(170px,1.2fr) 80px minmax(220px,1.3fr) 108px',
 };
 
-const HEADERS: Record<Mode, Array<{ label: string; align?: 'right' }>> = {
-  'per-file': [
+const HEADERS: Record<Layout, Array<{ label: string; align?: 'right' }>> = {
+  sizes: [
     { label: 'File' },
     { label: 'Original', align: 'right' },
     { label: 'Output', align: 'right' },
     { label: 'Change', align: 'right' },
     { label: 'Status' },
-    { label: 'Progress' },
     { label: 'Actions', align: 'right' },
   ],
-  aggregate: [
+  plain: [
+    { label: 'File' },
+    { label: 'Size', align: 'right' },
+    { label: 'Status' },
+    { label: 'Actions', align: 'right' },
+  ],
+  pages: [
     { label: 'Page' },
     { label: 'File' },
     { label: 'Size', align: 'right' },
     { label: 'Status' },
-    { label: 'Progress' },
     { label: 'Actions', align: 'right' },
   ],
 };
-
-function ProgressBar({ value, active }: { value: number; active: boolean }) {
-  const percent = Math.round(value * 100);
-  return (
-    <div
-      role="progressbar"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={percent}
-      className="h-1.5 w-full overflow-hidden rounded-full bg-sunken"
-    >
-      <div
-        className={cx('h-full rounded-full transition-[width]', active ? 'bg-accent' : 'bg-faint')}
-        style={{ width: `${percent}%` }}
-      />
-    </div>
-  );
-}
 
 interface RowProps {
   toolId: ToolId;
@@ -63,6 +58,7 @@ interface RowProps {
   index: number;
   count: number;
   mode: Mode;
+  layout: Layout;
   /** Order may be changed: an aggregate list with nothing running. */
   reorderable: boolean;
   /** This row is the one being dragged. */
@@ -78,6 +74,7 @@ const QueueRow = memo(function QueueRow({
   index,
   count,
   mode,
+  layout,
   reorderable,
   lifted,
   top,
@@ -106,11 +103,6 @@ const QueueRow = memo(function QueueRow({
       <StatusBadge job={job} />
     </div>
   );
-  const progress = (
-    <div role="cell" className="pr-3">
-      {job.status !== 'queued' && <ProgressBar value={job.progress} active={processing} />}
-    </div>
-  );
 
   return (
     <div
@@ -120,7 +112,7 @@ const QueueRow = memo(function QueueRow({
         'absolute left-0 grid w-full items-center gap-x-3 border-b border-line px-4 hover:bg-sunken/60',
         lifted && 'opacity-40',
       )}
-      style={{ top, height: ROW_HEIGHT, gridTemplateColumns: COLUMNS[mode] }}
+      style={{ top, height: ROW_HEIGHT, gridTemplateColumns: COLUMNS[layout] }}
     >
       {mode === 'aggregate' && (
         <div role="cell" className="flex items-center gap-1 tabular-nums text-muted">
@@ -148,7 +140,7 @@ const QueueRow = memo(function QueueRow({
       <div role="cell" className="text-right tabular-nums text-muted">
         {formatBytes(job.inputBytes)}
       </div>
-      {mode === 'per-file' && (
+      {layout === 'sizes' && (
         <>
           <div role="cell" className="text-right tabular-nums">
             {job.outputBytes !== undefined ? formatBytes(job.outputBytes) : '—'}
@@ -169,7 +161,6 @@ const QueueRow = memo(function QueueRow({
         </>
       )}
       {status}
-      {progress}
       <div role="cell" className="flex items-center justify-end gap-0.5">
         {mode === 'aggregate' && (
           <>
@@ -195,7 +186,7 @@ const QueueRow = memo(function QueueRow({
           </IconButton>
         )}
         {canRetry && (
-          <IconButton label="Retry" onClick={() => void api.queue.retry(toolId, [id])}>
+          <IconButton label="Try again" onClick={() => void api.queue.retry(toolId, [id])}>
             <RotateCcw size={14} />
           </IconButton>
         )}
@@ -220,7 +211,17 @@ const isRowDrag = (event: DragEvent): boolean => event.dataTransfer.types.includ
  * Aggregate lists (one output from many inputs) can be re-ordered by dragging
  * a row's handle or with its arrow buttons, since their order is the output's.
  */
-export function QueueTable({ toolId, mode }: { toolId: ToolId; mode: Mode }) {
+export function QueueTable({
+  toolId,
+  mode,
+  showSizes = true,
+}: {
+  toolId: ToolId;
+  mode: Mode;
+  /** Whether a per-file tool's output size is worth its own columns. */
+  showSizes?: boolean;
+}) {
+  const layout: Layout = mode === 'aggregate' ? 'pages' : showSizes ? 'sizes' : 'plain';
   const order = useQueueStore((state) => state.tools[toolId].order);
   const phase = useQueueStore((state) => state.tools[toolId].batch.phase);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -281,9 +282,9 @@ export function QueueTable({ toolId, mode }: { toolId: ToolId; mode: Mode }) {
         role="row"
         aria-rowindex={1}
         className="grid shrink-0 items-center gap-x-3 border-b border-line bg-sunken/50 px-4 py-1.5 text-[11.5px] font-medium uppercase tracking-wide text-muted"
-        style={{ gridTemplateColumns: COLUMNS[mode] }}
+        style={{ gridTemplateColumns: COLUMNS[layout] }}
       >
-        {HEADERS[mode].map((header) => (
+        {HEADERS[layout].map((header) => (
           <div
             key={header.label}
             role="columnheader"
@@ -321,6 +322,7 @@ export function QueueTable({ toolId, mode }: { toolId: ToolId; mode: Mode }) {
                 index={item.index}
                 count={order.length}
                 mode={mode}
+                layout={layout}
                 reorderable={reorderable}
                 lifted={id === liftedId}
                 top={item.start}

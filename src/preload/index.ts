@@ -35,7 +35,8 @@ const api: Api = {
   },
 
   batch: {
-    start: (toolId, options, rules) => ipcRenderer.invoke(CH.batchStart, toolId, options, rules),
+    start: (toolId, options, rules, runTag) =>
+      ipcRenderer.invoke(CH.batchStart, toolId, options, rules, runTag),
     pause: (toolId) => ipcRenderer.invoke(CH.batchPause, toolId),
     resume: (toolId) => ipcRenderer.invoke(CH.batchResume, toolId),
     cancel: (toolId) => ipcRenderer.invoke(CH.batchCancel, toolId),
@@ -48,9 +49,19 @@ const api: Api = {
   },
 
   secrets: {
-    add: (toolId, secret) => ipcRenderer.invoke(CH.secretsAdd, toolId, secret),
-    count: (toolId) => ipcRenderer.invoke(CH.secretsCount, toolId),
+    set: (toolId, secrets) => ipcRenderer.invoke(CH.secretsSet, toolId, secrets),
     clear: (toolId) => ipcRenderer.invoke(CH.secretsClear, toolId),
+  },
+
+  addons: {
+    list: () => ipcRenderer.invoke(CH.addonsList),
+    download: (id) => ipcRenderer.invoke(CH.addonsDownload, id),
+    cancel: (id) => ipcRenderer.invoke(CH.addonsCancel, id),
+    importArchive: (id) => ipcRenderer.invoke(CH.addonsImport, id),
+    useOwn: (id) => ipcRenderer.invoke(CH.addonsUseOwn, id),
+    useFound: (id) => ipcRenderer.invoke(CH.addonsUseFound, id),
+    remove: (id) => ipcRenderer.invoke(CH.addonsRemove, id),
+    reveal: (id) => ipcRenderer.invoke(CH.addonsReveal, id),
   },
 
   settings: {
@@ -66,6 +77,7 @@ const api: Api = {
   on: {
     jobsUpdate: (listener) => subscribe(CH.evJobsUpdate, listener),
     batchState: (listener) => subscribe(CH.evBatchState, listener),
+    addonState: (listener) => subscribe(CH.evAddonState, listener),
   },
 };
 

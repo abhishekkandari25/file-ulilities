@@ -44,7 +44,13 @@ export function unlockKindForExt(ext: string): UnlockKind | undefined {
  * The passwords themselves are not options: they are session secrets held by
  * the main process and are never saved (see `shared/secrets.ts`).
  */
-export const UnlockOptionsSchema = z.strictObject({});
+export const UnlockOptionsSchema = z.strictObject({
+  /**
+   * Also copy files that were never locked, so that the output folder holds
+   * the complete set. Off by default: nothing unasked is written.
+   */
+  copyUnprotected: z.boolean().default(false),
+});
 
 export type UnlockOptions = z.infer<typeof UnlockOptionsSchema>;
 
@@ -54,7 +60,7 @@ export const unlockManifest: ToolManifest<UnlockOptions> = {
   mode: 'per-file',
   accepts: UNLOCK_INPUT_EXTS,
   optionsSchema: UnlockOptionsSchema,
-  defaults: {},
+  defaults: { copyUnprotected: false },
   presets: [],
   // An unlocked copy is the same kind of file as its original.
   outputExt: (inputExt) => inputExt,
