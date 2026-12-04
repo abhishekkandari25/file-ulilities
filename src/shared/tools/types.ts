@@ -1,7 +1,8 @@
 import type { z } from 'zod';
+import type { AddonId } from '../addons';
 
 /** Every tool that has a processor. Add an id here when a new tool is registered. */
-export const TOOL_IDS = ['images', 'images-to-pdf', 'unlock', 'pdf-compress'] as const;
+export const TOOL_IDS = ['images', 'images-to-pdf', 'unlock', 'pdf-compress', 'video'] as const;
 export type ToolId = (typeof TOOL_IDS)[number];
 
 export interface Preset<O> {
@@ -37,6 +38,17 @@ export interface ToolManifest<O> {
   validate?(options: O): string | null;
   /** Add-ons that must be installed before this tool can run (later phases). */
   requires?: readonly string[];
+  /**
+   * Add-ons the tool runs for some of its files when they are installed, and
+   * does without otherwise. Where each one is travels with every task.
+   */
+  usesAddons?: readonly AddonId[];
   /** Whether the tool takes session-only passwords (see `shared/secrets.ts`). */
   usesSecrets?: boolean;
+  /**
+   * At most this many of the tool's files are worked on at once, for tools
+   * whose engine already uses every core on one file. Other tools still run
+   * beside it. Unset: as many as there are workers.
+   */
+  maxConcurrent?: number;
 }

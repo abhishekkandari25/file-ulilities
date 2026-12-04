@@ -5,10 +5,13 @@ import { partialPathFor } from '@shared/output-rules';
 import { candidatePasswords } from '@shared/secrets';
 import { UnlockOptionsSchema, unlockKindForExt, type UnlockKind } from '@shared/tools/unlock';
 import type { JobContext } from '../../context';
+import { unlockArchive } from './archive';
 import { unlockOffice } from './office';
 import { unlockPdf } from './pdf';
 import type { UnlockResult } from './types';
 import { unlockZip } from './zip';
+
+const RAR_AS_ZIP = 'Saved as a ZIP archive, because only WinRAR itself can write RAR.';
 
 /** Copies a file that was never locked, so the output folder holds the whole set. */
 async function copyAsIs(task: SingleTask): Promise<Outcome> {
@@ -40,6 +43,7 @@ async function toOutcome(
   switch (result.kind) {
     case 'unlocked': {
       const outputBytes = (await stat(task.outputPath)).size;
+      if (kind === 'rar') return { status: 'done', outputBytes, detail: RAR_AS_ZIP };
       if (!result.withoutPassword) {
         return result.editProtection
           ? { status: 'done', outputBytes, detail: 'Edit protection removed as well.' }
@@ -54,6 +58,14 @@ async function toOutcome(
       return { status: 'done', outputBytes, code: 'unlocked-without-password', detail };
     }
     case 'not-protected':
+      if (result.converted) {
+        return {
+          status: 'done',
+          outputBytes: (await stat(task.outputPath)).size,
+          code: 'not-protected',
+          detail: `Was not locked. ${RAR_AS_ZIP}`,
+        };
+      }
       if (copyUnprotected) return copyAsIs(task);
       return {
         status: 'skipped',
@@ -88,6 +100,12 @@ async function toOutcome(
         code: 'engine-missing',
         detail: 'A part of the app needed for this file is missing. Reinstalling should fix it.',
       };
+    case 'addon-missing':
+      return {
+        status: 'failed',
+        code: 'addon-missing',
+        detail: 'Needs the 7-Zip add-on. Install it on the Add-Ons page, then try again.',
+      };
   }
 }
 
@@ -119,6 +137,20 @@ export async function unlockFile(task: SingleTask, ctx: JobContext): Promise<Out
     case 'zip':
       result = await unlockZip(task.inputPath, task.outputPath, passwords, ctx, (fraction) =>
         ctx.progress(task.jobId, fraction),
+      );
+      break;
+    case '7z':
+    case 'rar':
+      result = await unlockArchive(
+        task.inputPath,
+        task.outputPath,
+        passwords,
+        ctx,
+        kind,
+        // A RAR that was never locked cannot be copied as it is: its copy is
+        // planned as a ZIP, so the engine has to write one.
+        kind === 'rar' && options.copyUnprotected,
+        (fraction) => ctx.progress(task.jobId, fraction),
       );
       break;
     default:

@@ -13,8 +13,11 @@ import {
 } from '@shared/addons';
 import type { ExecOptions, ExecResult } from '../../engine/lib/exec';
 import {
+  fileNameOf,
+  isOlderVersion,
+  knownDirsOf,
   ownHint,
-  programFileName,
+  programNameOn,
   type AddonDefinition,
   type AddonTarget,
   type ProgramSpec,
@@ -50,7 +53,7 @@ export interface AddonManagerDeps {
   /** Lets requests out for the length of one download; the result shuts it again. */
   openGate(): () => void;
   run(file: string, args: readonly string[], options?: ExecOptions): Promise<ExecResult>;
-  /** Folders to look in for a copy the user already has (the PATH). */
+  /** Folders to look in for a copy the user already has: the PATH, and where installers put things. */
   searchDirs: readonly string[];
   onChange(state: AddonState): void;
   /** Asks whether to install an archive that is not the pinned file. */
@@ -76,6 +79,8 @@ const StoredSchema = z.strictObject({
     .optional(),
   /** Program → where it is: inside `dir`, or an absolute path for the user's own copy. */
   programs: z.record(z.string(), z.string().min(1).max(32_767)),
+  /** What the main program said it can do. Absent when not known (see `refreshFeatures`). */
+  features: z.array(z.string().max(64)).max(64).optional(),
 });
 type Stored = z.infer<typeof StoredSchema>;
 
@@ -101,8 +106,13 @@ const ARCHIVE_MESSAGE: Record<ArchiveProblem, string> = {
     'That archive contains links instead of files, which are not accepted. Nothing was installed.',
 };
 
-/** How long a program gets to say what version it is. */
+/** How a refusal ends, by what was being tried: an unpacked archive, or the user's own copy. */
+const NOTHING = { unpacked: 'Nothing was installed.', own: 'Nothing was changed.' } as const;
+
+/** How long a program gets to say what version it is, or what it can do. */
 const PROBE_TIMEOUT_MS = 20_000;
+/** ffmpeg's list of filters is about 40 KB; this leaves room for far more. */
+const FEATURES_MAX_BYTES = 1024 * 1024;
 const PROGRESS_EVERY_MS = 100;
 
 const token = (): string => randomBytes(6).toString('hex');
@@ -134,6 +144,8 @@ export class AddonManager {
   private readonly slots: Record<AddonId, Slot>;
   private lastProgress = 0;
   private saving: Promise<void> = Promise.resolve();
+  /** Ends work nobody asked for, such as `refreshFeatures`, at shutdown. */
+  private readonly lifetime = new AbortController();
 
   constructor(private readonly deps: AddonManagerDeps) {
     this.slots = Object.fromEntries(
@@ -174,8 +186,53 @@ export class AddonManager {
     }
   }
 
+  /**
+   * Asks installed add-ons what they can do, where that is not known (an
+   * install from before the question was asked, or one whose answer could not
+   * be read) or may have changed: the user's own copy can be upgraded in place.
+   * Runs after start-up, out of the way; never throws, and changes nothing
+   * that an action on the add-on has changed in the meantime.
+   */
+  async refreshFeatures(): Promise<void> {
+    await Promise.all(
+      ADDON_IDS.map(async (id) => {
+        const stored = this.slots[id].stored;
+        if (!stored || !this.deps.definitions[id].features) return;
+        if (stored.features && stored.source !== 'own') return;
+        let features: string[] | null;
+        try {
+          features = await this.probeFeatures(
+            id,
+            this.resolvePrograms(stored),
+            this.lifetime.signal,
+          );
+        } catch {
+          return;
+        }
+        if (features === null || this.slots[id].stored !== stored) return;
+        if (stored.features && stored.features.join('\n') === features.join('\n')) return;
+        this.slots[id].stored = { ...stored, features };
+        await this.save().catch(() => undefined);
+        this.emit(id);
+      }),
+    );
+  }
+
   list(): AddonState[] {
     return ADDON_IDS.map((id) => this.stateOf(id));
+  }
+
+  /**
+   * Where the "use my own copy" picker starts: beside a copy found on this
+   * computer, else the first of its installers' folders that exists. Matters
+   * on a Mac, where the Finder hides /opt and /usr/local.
+   */
+  pickerStartOf(id: AddonId): string | undefined {
+    const slot = this.slots[id];
+    if (slot.foundAt) return dirname(slot.foundAt);
+    return knownDirsOf(this.deps.definitions[id], this.deps.platform).find((dir) =>
+      existsSync(dir),
+    );
   }
 
   /** Where each program of an installed add-on is, or null if it is not installed. */
@@ -230,17 +287,24 @@ export class AddonManager {
       const [main, ...others] = definitions[id].programs;
       const programs: Record<string, string> = { [main!.name]: mainProgramPath };
       for (const other of others) {
-        const beside = join(dirname(mainProgramPath), programFileName(other.name, platform));
+        const beside = join(dirname(mainProgramPath), fileNameOf(other, platform));
         if (!existsSync(beside)) {
           throw new AddonError(
-            `${other.name} was not found next to it. ${listOf(definitions[id].programs.map((p) => p.name))} are needed, in the same folder.`,
+            `${this.nameOf(other)} was not found next to it. ${this.namesOf(id)} are needed, in the same folder.`,
           );
         }
         programs[other.name] = beside;
       }
       this.setActivity(id, { phase: 'testing' });
       const version = await this.probeAll(id, programs, signal, 'own');
-      await this.replace(id, { source: 'own', verified: false, version, programs });
+      const features = await this.probeFeatures(id, programs, signal);
+      await this.replace(id, {
+        source: 'own',
+        verified: false,
+        version,
+        programs,
+        ...(features ? { features } : {}),
+      });
     });
   }
 
@@ -278,6 +342,7 @@ export class AddonManager {
 
   /** Stops everything. Call before quitting. */
   async shutdown(): Promise<void> {
+    this.lifetime.abort();
     for (const id of ADDON_IDS) this.cancel(id);
     await rm(this.tmpDir, { recursive: true, force: true }).catch(() => undefined);
   }
@@ -353,7 +418,7 @@ export class AddonManager {
     how: { source: 'download' | 'import'; verified: boolean },
     signal: AbortSignal,
   ): Promise<void> {
-    const { root, platform, definitions } = this.deps;
+    const { root, platform } = this.deps;
     const staging = join(await this.makeTmpDir(), `${id}-${token()}`);
     try {
       this.setActivity(id, { phase: 'unpacking', fraction: 0 });
@@ -370,8 +435,9 @@ export class AddonManager {
 
       const programs = this.locate(id, files);
       if (!programs) {
-        const names = listOf(definitions[id].programs.map((program) => program.name));
-        throw new AddonError(`That archive does not contain ${names}. Nothing was installed.`);
+        throw new AddonError(
+          `That archive does not contain ${this.namesOf(id)}. Nothing was installed.`,
+        );
       }
       if (platform !== 'win32') {
         for (const path of Object.values(programs)) await chmod(join(staging, path), 0o755);
@@ -382,10 +448,11 @@ export class AddonManager {
         Object.entries(programs).map(([name, path]) => [name, join(staging, ...path.split('/'))]),
       );
       const version = await this.probeAll(id, absolute, signal, 'unpacked');
+      const features = await this.probeFeatures(id, absolute, signal);
 
       const dir = `${id}-${token()}`;
       await renameWithRetry(staging, join(root, dir));
-      await this.replace(id, { ...how, version, dir, programs });
+      await this.replace(id, { ...how, version, dir, programs, ...(features ? { features } : {}) });
     } finally {
       await rm(staging, { recursive: true, force: true }).catch(() => undefined);
     }
@@ -405,13 +472,13 @@ export class AddonManager {
 
     const [main, ...others] = definitions[id].programs;
     const mains = files
-      .filter((path) => same(nameOf(path), programFileName(main!.name, platform)))
+      .filter((path) => same(nameOf(path), fileNameOf(main!, platform)))
       .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
 
     for (const candidate of mains) {
       const found: Record<string, string> = { [main!.name]: candidate };
       for (const other of others) {
-        const wanted = programFileName(other.name, platform);
+        const wanted = fileNameOf(other, platform);
         const beside = files.find(
           (path) => folderOf(path) === folderOf(candidate) && same(nameOf(path), wanted),
         );
@@ -429,10 +496,18 @@ export class AddonManager {
     signal: AbortSignal,
     what: 'unpacked' | 'own',
   ): Promise<string> {
+    const definition = this.deps.definitions[id];
     let version = '';
-    for (const [index, spec] of this.deps.definitions[id].programs.entries()) {
+    for (const [index, spec] of definition.programs.entries()) {
       const found = await this.probe(spec, programs[spec.name]!, signal, what);
-      if (index === 0) version = found;
+      if (index !== 0) continue;
+      version = found;
+      const oldest = definition.minVersion;
+      if (oldest && isOlderVersion(found, oldest)) {
+        throw new AddonError(
+          `${this.nameOf(spec)} ${found} is too old to be used safely: version ${oldest} or newer is needed. ${NOTHING[what]}`,
+        );
+      }
     }
     return version;
   }
@@ -443,7 +518,8 @@ export class AddonManager {
     signal: AbortSignal,
     what: 'unpacked' | 'own',
   ): Promise<string> {
-    const nothing = what === 'own' ? 'Nothing was changed.' : 'Nothing was installed.';
+    const nothing = NOTHING[what];
+    const name = this.nameOf(spec);
     let output: string;
     try {
       const result = await this.deps.run(path, spec.versionArgs, {
@@ -453,17 +529,57 @@ export class AddonManager {
       output = `${result.stdout}\n${result.stderr}`;
     } catch (error) {
       if (signal.aborted) throw error;
-      throw new AddonError(`${spec.name} could not be run on this computer. ${nothing}`);
+      throw new AddonError(`${name} could not be run on this computer. ${nothing}`);
     }
     const match = spec.versionPattern.exec(output);
     if (!match?.[1]) {
       throw new AddonError(
         what === 'own'
-          ? `${basename(path)} did not answer the way ${spec.name} does. ${nothing}`
-          : `The ${spec.name} in that archive did not answer the way ${spec.name} does. ${nothing}`,
+          ? `${basename(path)} did not answer the way ${name} does. ${nothing}`
+          : `The ${name} in that archive did not answer the way ${name} does. ${nothing}`,
       );
     }
     return match[1].slice(0, 80);
+  }
+
+  /**
+   * Asks the main program what it can do, if its definition says how. Null
+   * when there is no such question or its answers cannot be read: that is
+   * never a reason to refuse an add-on that runs.
+   */
+  private async probeFeatures(
+    id: AddonId,
+    programs: Record<string, string>,
+    signal: AbortSignal,
+  ): Promise<string[] | null> {
+    const definition = this.deps.definitions[id];
+    const spec = definition.features;
+    const main = programs[definition.programs[0]!.name];
+    if (!spec || !main) return null;
+    const outputs: string[] = [];
+    for (const args of spec.queries) {
+      try {
+        const result = await this.deps.run(main, args, {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]),
+          maxOutputBytes: FEATURES_MAX_BYTES,
+        });
+        if (result.code !== 0) return null;
+        outputs.push(result.stdout);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        return null;
+      }
+    }
+    return spec.parse(outputs);
+  }
+
+  /** What a program is called on this system, for messages. */
+  private nameOf(spec: ProgramSpec): string {
+    return programNameOn(spec, this.deps.platform);
+  }
+
+  private namesOf(id: AddonId): string {
+    return listOf(this.deps.definitions[id].programs.map((program) => this.nameOf(program)));
   }
 
   // ── State ───────────────────────────────────────────────────────────────
@@ -503,13 +619,14 @@ export class AddonManager {
     return Object.values(this.resolvePrograms(stored)).every((path) => existsSync(path));
   }
 
-  /** A complete copy of the add-on's programs in one of the search folders, if any. */
+  /**
+   * A complete copy of the add-on's programs in one of its installers'
+   * folders or the search folders, if any, in that order.
+   */
   private findOwn(id: AddonId): string | null {
     const { definitions, platform, searchDirs } = this.deps;
-    const names = definitions[id].programs.map((program) =>
-      programFileName(program.name, platform),
-    );
-    for (const dir of searchDirs) {
+    const names = definitions[id].programs.map((program) => fileNameOf(program, platform));
+    for (const dir of [...knownDirsOf(definitions[id], platform), ...searchDirs]) {
       if (dir === '' || !names.every((name) => existsSync(join(dir, name)))) continue;
       return join(dir, names[0]!);
     }
@@ -557,6 +674,7 @@ export class AddonManager {
         version: slot.stored.version,
         verified: slot.stored.verified,
         location: slot.stored.source === 'own' ? main : dirname(main),
+        features: slot.stored.features ?? null,
       };
     }
     return {
@@ -565,7 +683,7 @@ export class AddonManager {
         title: definition.title,
         summary: definition.summary,
         usedBy: definition.usedBy,
-        programs: definition.programs.map((program) => program.name),
+        programs: definition.programs.map((program) => programNameOn(program, platform)),
         licence: definition.licence,
         licenceNote: definition.licenceNote,
         ownHint: ownHint(id, platform),

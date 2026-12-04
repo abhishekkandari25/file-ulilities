@@ -8,8 +8,9 @@ import { useSettingsStore } from './store/settings';
 import { ImagesPage } from './tools/images/ImagesPage';
 import { PdfCompressPage } from './tools/pdf-compress/PdfCompressPage';
 import { UnlockPage } from './tools/unlock/UnlockPage';
+import { VideoPage } from './tools/video/VideoPage';
 
-function Page({ page }: { page: PageId }) {
+function Page({ page, onSelect }: { page: PageId; onSelect(page: PageId): void }) {
   switch (page) {
     case 'images':
       return <ImagesPage />;
@@ -17,6 +18,8 @@ function Page({ page }: { page: PageId }) {
       return <UnlockPage />;
     case 'pdf-compress':
       return <PdfCompressPage />;
+    case 'video':
+      return <VideoPage onOpenAddOns={() => onSelect('add-ons')} />;
     case 'add-ons':
       return <AddOnsPage />;
     case 'about':
@@ -49,7 +52,7 @@ export function App() {
     <div className="flex h-full">
       <NavRail page={page} onSelect={setPage} />
       <main className="flex min-w-0 flex-1 flex-col">
-        <Page page={page} />
+        <Page page={page} onSelect={setPage} />
       </main>
     </div>
   );

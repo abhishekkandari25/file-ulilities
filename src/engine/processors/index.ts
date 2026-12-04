@@ -5,6 +5,7 @@ import { processImage } from './images/pipeline';
 import { imagesToPdf } from './images/to-pdf';
 import { compressPdfFile } from './pdf-compress';
 import { unlockFile } from './unlock';
+import { processVideo } from './video';
 
 const WRONG_KIND: Outcome = {
   status: 'failed',
@@ -28,4 +29,5 @@ export const processors: Record<ToolId, Processor> = {
     task.kind === 'aggregate' ? imagesToPdf(task, ctx) : WRONG_KIND,
   unlock: perFile(unlockFile),
   'pdf-compress': perFile(compressPdfFile),
+  video: perFile(processVideo),
 };

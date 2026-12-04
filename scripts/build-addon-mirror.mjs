@@ -1,7 +1,8 @@
 // Prepares the add-on files this project mirrors on its own releases, and
 // records their fingerprints in the app.
 //
-//   node scripts/build-addon-mirror.mjs                    every target
+//   node scripts/build-addon-mirror.mjs                    every add-on, every target
+//   node scripts/build-addon-mirror.mjs --addon=7zip       one add-on
 //   node scripts/build-addon-mirror.mjs --target=win-x64   one target
 //
 // For each target in scripts/addon-sources.json it
@@ -19,7 +20,10 @@
 // so the catalogue and the uploaded files must come from the same run.
 //
 // Run by a maintainer, not at install time, so it may use the project's
-// dependencies. `tar` is needed for upstream .tar.xz files.
+// dependencies. `tar` is needed for upstream .tar.xz files. An upstream .exe
+// is a 7-Zip installer, which only 7-Zip can open: on Windows the small 7zr.exe
+// named in the sources file is downloaded (and checked) for that; elsewhere a
+// 7-Zip that is already installed is used: `7zz`, or the one SEVEN_ZIP names.
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -46,10 +50,13 @@ const CATALOG = join(ROOT, 'src', 'main', 'addons', 'catalog.json');
 const OUT = join(ROOT, 'release-addons');
 const CACHE = join(OUT, '.cache');
 
-const only = process.argv
-  .slice(2)
-  .find((arg) => arg.startsWith('--target='))
-  ?.slice('--target='.length);
+const option = (name) =>
+  process.argv
+    .slice(2)
+    .find((arg) => arg.startsWith(`--${name}=`))
+    ?.slice(name.length + 3);
+const only = option('target');
+const onlyAddon = option('addon');
 
 const log = (text) => console.log(`[addon-mirror] ${text}`);
 const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -92,16 +99,23 @@ function matcher(patterns) {
   return (path) => tests.some((test) => test.test(path));
 }
 
-/** Path without the archive's top-level folder ("ffmpeg-n9.1-…/bin/x" → "bin/x"). */
-const inside = (path) => path.replace(/\\/g, '/').replace(/^[^/]+\//, '');
+/**
+ * Path without the archive's top-level folder ("ffmpeg-n9.1-…/bin/x" → "bin/x").
+ * A `flat` archive has no such folder: its files are at the top already.
+ */
+const inside = (path, flat) => {
+  const slashed = path.replace(/\\/g, '/');
+  return flat ? slashed : slashed.replace(/^[^/]+\//, '');
+};
 
-/** The wanted files of an upstream ZIP, as { path, data, date }. */
-async function fromZip(archive, keep) {
+/** The wanted files of an upstream ZIP, as { path, data }. */
+async function fromZip(archive, keep, flat) {
   const reader = new ZipReader(new Uint8ArrayReader(new Uint8Array(await readFile(archive))));
   const files = [];
   for (const entry of await reader.getEntries()) {
-    if (entry.directory || !keep(inside(entry.filename))) continue;
-    files.push({ path: inside(entry.filename), data: await entry.getData(new Uint8ArrayWriter()) });
+    const path = inside(entry.filename, flat);
+    if (entry.directory || !keep(path)) continue;
+    files.push({ path, data: await entry.getData(new Uint8ArrayWriter()) });
   }
   await reader.close();
   return files;
@@ -141,8 +155,18 @@ function untar(archive, dir) {
   });
 }
 
+/** The wanted files among those unpacked into `dir`, as { path, data }. */
+async function keptFrom(dir, keep, flat) {
+  const files = [];
+  for (const path of await walk(dir)) {
+    const name = inside(relative(dir, path), flat);
+    if (keep(name)) files.push({ path: name, data: new Uint8Array(await readFile(path)) });
+  }
+  return files;
+}
+
 /** The wanted files of an upstream .tar.xz, unpacked with the system's tar. */
-async function fromTar(archive, keep) {
+async function fromTar(archive, keep, flat) {
   const dir = await mkdtemp(join(tmpdir(), 'addon-mirror-'));
   try {
     try {
@@ -153,12 +177,49 @@ async function fromTar(archive, keep) {
         { cause: error },
       );
     }
-    const files = [];
-    for (const path of await walk(dir)) {
-      const name = inside(relative(dir, path));
-      if (keep(name)) files.push({ path: name, data: new Uint8Array(await readFile(path)) });
+    return await keptFrom(dir, keep, flat);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** Unpacks a 7-Zip installer into `dir`: 7-Zip unpacks into the folder it runs in. */
+function unpackInstaller(sevenZip, archive, dir) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(sevenZip, ['x', '-y', '-bd', '--', archive], {
+      cwd: dir,
+      stdio: ['ignore', 'ignore', 'pipe'],
+      windowsHide: true,
+    });
+    let complaint = '';
+    child.stderr.on('data', (chunk) => {
+      complaint += chunk;
+    });
+    child.on('error', reject);
+    child.on('close', (code) =>
+      code === 0 ? resolve() : reject(new Error(complaint.trim() || `it exited with ${code}`)),
+    );
+  });
+}
+
+/** The wanted files of an upstream 7-Zip installer for Windows (see the top of this file). */
+async function fromInstaller(archive, keep, addon) {
+  const sevenZip =
+    process.platform === 'win32'
+      ? await fetchUpstream(addon.unpacker.url, addon.unpacker.sha256)
+      : (process.env.SEVEN_ZIP ?? '7zz');
+  const dir = await mkdtemp(join(tmpdir(), 'addon-mirror-'));
+  try {
+    try {
+      await unpackInstaller(sevenZip, archive, dir);
+    } catch (error) {
+      throw new Error(
+        `${basename(sevenZip)} could not unpack ${basename(archive)}: ${error.message}`,
+        { cause: error },
+      );
     }
-    return files;
+    // An installer keeps its files at the top, whatever the add-on's other archives do.
+    return await keptFrom(dir, keep, true);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -166,27 +227,29 @@ async function fromTar(archive, keep) {
 
 const sourceNote = (addon, target, key) =>
   [
-    `ffmpeg ${addon.version} for ${key}, as used by the File Utilities app.`,
+    `${addon.name} ${addon.version} for ${key}, as used by the File Utilities app.`,
     '',
     'The programs in this archive are unmodified. They were taken from this build',
-    'by the FFmpeg-Builds project:',
+    `by ${addon.builtBy}:`,
     `  ${target.url}`,
     `  SHA-256 ${target.sha256}`,
-    'Only what the app runs was kept: ffmpeg, ffprobe and the libraries they load.',
+    `Only what the app runs was kept: ${addon.kept}.`,
     '',
-    `Licence: ${addon.licence}. The full text is in LICENSE.txt.`,
+    `Licence: ${addon.licence}. The full text is in ${addon.licenceFile}.`,
     '',
     'Source code:',
     ...addon.source.map((line) => `  ${line}`),
     '',
   ].join('\r\n');
 
-async function build(addon, key, target) {
+async function build(id, addon, key, target) {
   const upstream = await fetchUpstream(target.url, target.sha256);
   const keep = matcher(target.keep);
-  const kept = upstream.endsWith('.zip')
-    ? await fromZip(upstream, keep)
-    : await fromTar(upstream, keep);
+  const flat = addon.flat === true;
+  let kept;
+  if (upstream.endsWith('.zip')) kept = await fromZip(upstream, keep, flat);
+  else if (upstream.endsWith('.exe')) kept = await fromInstaller(upstream, keep, addon);
+  else kept = await fromTar(upstream, keep, flat);
 
   for (const wanted of target.keep.filter((pattern) => !pattern.includes('*'))) {
     if (!kept.some((file) => file.path.toLowerCase() === wanted.toLowerCase())) {
@@ -210,7 +273,7 @@ async function build(addon, key, target) {
   }
   const bytes = await writer.close();
 
-  const name = `ffmpeg-${addon.version}-${key}.zip`;
+  const name = `${id}-${addon.version}-${key}.zip`;
   const dir = join(OUT, addon.release);
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, name), bytes);
@@ -219,9 +282,9 @@ async function build(addon, key, target) {
   return { file: name, bytes: bytes.length, sha256 };
 }
 
-const releaseNotes = (id, addon, built) =>
+const releaseNotes = (addon, built) =>
   [
-    `# ${id} ${addon.version} for File Utilities`,
+    `# ${addon.name} ${addon.version} for File Utilities`,
     '',
     'These files are fetched by the app, on request only, from its Add-Ons page.',
     'The app accepts each one only if its SHA-256 matches the value below, which',
@@ -236,7 +299,7 @@ const releaseNotes = (id, addon, built) =>
     '',
     `## Licence`,
     '',
-    `${addon.licence}. Each archive contains the full licence text (LICENSE.txt)`,
+    `${addon.licence}. Each archive contains the full licence text (${addon.licenceFile})`,
     'and a note of exactly which upstream build its programs were taken from',
     '(SOURCE.txt). The programs are unmodified.',
     '',
@@ -250,11 +313,12 @@ const sources = JSON.parse(await readFile(SOURCES, 'utf8'));
 const catalog = JSON.parse(await readFile(CATALOG, 'utf8'));
 
 for (const [id, addon] of Object.entries(sources)) {
+  if (onlyAddon && onlyAddon !== id) continue;
   const previous = catalog[id]?.release === addon.release ? catalog[id].targets : {};
   const built = { ...previous };
   for (const [key, target] of Object.entries(addon.targets)) {
     if (only && only !== key) continue;
-    built[key] = await build(addon, key, target);
+    built[key] = await build(id, addon, key, target);
   }
   const ordered = Object.fromEntries(Object.entries(built).sort(([a], [b]) => a.localeCompare(b)));
   catalog[id] = { version: addon.version, release: addon.release, targets: ordered };
@@ -273,7 +337,7 @@ for (const [id, addon] of Object.entries(sources)) {
     join(dir, 'SHA256SUMS.txt'),
     present.map((item) => `${item.sha256}  ${item.file}\n`).join(''),
   );
-  await writeFile(join(dir, 'RELEASE-NOTES.md'), releaseNotes(id, addon, ordered));
+  await writeFile(join(dir, 'RELEASE-NOTES.md'), releaseNotes(addon, ordered));
   log(`${addon.release}: ${present.length} file(s) ready in ${relative(ROOT, dir)}`);
 }
 

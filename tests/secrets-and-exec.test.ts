@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { AddonPrograms } from '@shared/addons';
 import { CANCELLED, type EngineTask, type Outcome } from '@shared/engine-protocol';
 import { DEFAULT_OUTPUT_RULES } from '@shared/output-rules';
 import { candidatePasswords, MAX_SECRET_LENGTH, MAX_SECRETS } from '@shared/secrets';
@@ -121,7 +122,7 @@ class RecordingRunner implements TaskRunner {
   }
 }
 
-function manager(secrets: Partial<Record<ToolId, string[]>> = {}) {
+function manager(secrets: Partial<Record<ToolId, string[]>> = {}, installed: AddonPrograms = {}) {
   const runner = new RecordingRunner();
   const activity: Activity[] = [];
   let id = 0;
@@ -142,6 +143,7 @@ function manager(secrets: Partial<Record<ToolId, string[]>> = {}) {
     platform: 'win32',
     flushMs: 0,
     secretsFor: (toolId) => secrets[toolId] ?? [],
+    programsOf: (id) => installed[id] ?? null,
     onActivity: (a) => activity.push(a),
   });
   return { jobs, runner, activity };
@@ -176,6 +178,46 @@ describe('JobManager and session passwords', () => {
       expect(runner.tasks.at(-1)!.task.secrets).toEqual(['first', 'second']);
     },
   );
+});
+
+describe('JobManager and add-ons', () => {
+  const sevenZip = { '7z': 'C:\\addons\\7zip\\7z.exe' };
+
+  it('tells a tool where its add-on is, and no other tool', async () => {
+    const installed = { '7zip': sevenZip, ffmpeg: { ffmpeg: 'C:\\addons\\ffmpeg.exe' } };
+    const unlocking = manager({}, installed);
+    await unlocking.jobs.addInputs('unlock', ['C:\\in\\a.rar'], []);
+    unlocking.jobs.start('unlock', TOOLS.unlock.defaults, DEFAULT_OUTPUT_RULES);
+    // Only the add-on this tool uses, though another is installed.
+    expect(unlocking.runner.tasks[0]!.task.addons).toEqual({ '7zip': sevenZip });
+
+    const images = manager({}, installed);
+    await images.jobs.addInputs('images', ['C:\\in\\a.jpg'], []);
+    images.jobs.start('images', TOOLS.images.defaults, DEFAULT_OUTPUT_RULES);
+    expect(images.runner.tasks[0]!.task.addons).toBeUndefined();
+    expect(JSON.stringify(images.runner.tasks[0]!.task)).not.toContain('addons');
+  });
+
+  it('looks the add-on up as each file starts, so one installed mid-batch is used', async () => {
+    const installed: AddonPrograms = {};
+    const { jobs, runner } = manager({}, installed);
+    await jobs.addInputs('unlock', ['C:\\in\\a.7z', 'C:\\in\\b.7z', 'C:\\in\\c.7z'], []);
+    jobs.start('unlock', TOOLS.unlock.defaults, DEFAULT_OUTPUT_RULES);
+    expect(runner.tasks.map((t) => t.task.addons)).toEqual([{}, {}]);
+
+    installed['7zip'] = sevenZip;
+    runner.finish({ status: 'failed', code: 'addon-missing', detail: 'x' });
+    expect(runner.tasks.at(-1)!.task.addons).toEqual({ '7zip': sevenZip });
+  });
+
+  it('plans the copy of a RAR as a ZIP', async () => {
+    const { jobs, runner } = manager({}, { '7zip': sevenZip });
+    await jobs.addInputs('unlock', ['C:\\in\\a.rar', 'C:\\in\\b.7z'], []);
+    jobs.start('unlock', TOOLS.unlock.defaults, DEFAULT_OUTPUT_RULES);
+    const outputs = runner.tasks.map((t) => (t.task.kind === 'single' ? t.task.outputPath : ''));
+    expect(outputs[0]).toMatch(/a[^\\]*\.zip$/);
+    expect(outputs[1]).toMatch(/b[^\\]*\.7z$/);
+  });
 });
 
 describe('JobManager extras', () => {

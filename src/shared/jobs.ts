@@ -16,10 +16,19 @@ export type ResultCode =
   | 'password-needed'
   | 'wrong-password'
   | 'not-protected'
+  /** The file needs an add-on that is not installed. */
+  | 'addon-missing'
   // PDF Compress
   | 'password-protected'
   | 'restricted'
   | 'signed'
+  // Video
+  /** The cut starts after the end of the file. */
+  | 'too-short'
+  /** The size asked for cannot hold this much video. */
+  | 'target-too-small'
+  /** This copy of ffmpeg lacks an encoder or filter these settings need. */
+  | 'encoder-missing'
   // Any tool that drives a bundled command-line engine
   | 'engine-missing'
   | 'read-error'

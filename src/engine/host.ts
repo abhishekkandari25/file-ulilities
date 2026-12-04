@@ -42,6 +42,7 @@ async function run(task: EngineTask): Promise<void> {
     },
     secrets: task.secrets ?? [],
     binary,
+    addon: (id) => task.addons?.[id] ?? null,
     exec: (file, args, options) =>
       exec(file, args, {
         ...options,

@@ -54,8 +54,12 @@ export const LINK_KEYS = [
   'repository',
   'releases',
   'license',
-  /** The release that holds the add-on files, their licence and their source. */
-  'addonFiles',
-  'ffmpegLegal',
+  // Two per add-on, named `<add-on id>Files` and `<add-on id>Licence`: the
+  // release that holds its files and says where their source is, and its
+  // licence in its authors' own words.
+  'ffmpegFiles',
+  'ffmpegLicence',
+  '7zipFiles',
+  '7zipLicence',
 ] as const;
 export type LinkKey = (typeof LINK_KEYS)[number];

@@ -4,6 +4,7 @@ import { rm } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { app, BrowserWindow, dialog, Menu, nativeTheme, session } from 'electron';
+import { ADDON_IDS } from '@shared/addons';
 import { CH } from '@shared/channels';
 import { binFolderName } from '@shared/platform';
 import type { Settings } from '@shared/settings';
@@ -146,12 +147,15 @@ if (!app.requestSingleInstanceLock()) {
       expand: (paths, accepts, skipDirNames) => expandInputs(paths, accepts, { skipDirNames }),
       exists: existsSync,
       isDirectory: (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
-      removeFile: (path) => rm(path, { force: true }),
+      // A half-written output is a file, except for an archive being unlocked
+      // through an add-on, whose half-done work is a folder of unpacked files.
+      removeFile: (path) => rm(path, { force: true, recursive: true, maxRetries: 3 }),
       onJobs: (update) => send(CH.evJobsUpdate, update),
       onBatch: (state) => send(CH.evBatchState, state),
       newId: randomUUID,
       platform: process.platform,
       secretsFor: (toolId) => secrets.list(toolId),
+      programsOf: (id) => addons?.programsOf(id) ?? null,
       onActivity: showActivity,
     });
 
@@ -165,14 +169,23 @@ if (!app.requestSingleInstanceLock()) {
       root: join(app.getPath('userData'), 'addons'),
       platform: process.platform,
       definitions: ADDONS,
-      targets: {
-        ffmpeg: targetFor('ffmpeg', process.platform, process.arch, standIn ?? ADDON_MIRROR),
-      },
+      targets: Object.fromEntries(
+        ADDON_IDS.map((id) => [
+          id,
+          targetFor(id, process.platform, process.arch, standIn ?? ADDON_MIRROR),
+        ]),
+      ),
       fetch: (url, signal) =>
         downloads.fetch(url, { signal, credentials: 'omit', cache: 'no-store' }),
       openGate: () => gate.enter(),
       run: exec,
-      searchDirs: (process.env.PATH ?? '').split(delimiter),
+      searchDirs: [
+        ...(process.env.PATH ?? '').split(delimiter),
+        // 7-Zip's own installer for Windows does not put it on the PATH.
+        ...(process.platform === 'win32' && process.env.ProgramFiles
+          ? [join(process.env.ProgramFiles, '7-Zip')]
+          : []),
+      ],
       onChange: (state) => send(CH.evAddonState, state),
       confirmUnverified: async (title) => {
         const options = {
@@ -191,6 +204,8 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
     await addons.init();
+    // What each add-on can do, asked out of the way of the window opening.
+    void addons.refreshFeatures();
 
     registerIpc({
       jobs,

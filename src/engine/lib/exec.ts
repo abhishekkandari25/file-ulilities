@@ -9,6 +9,10 @@ export interface ExecOptions {
   onChild?(pid: number, running: boolean): void;
   /** Standard output and error are each kept up to this many bytes. */
   maxOutputBytes?: number;
+  /** The folder the child runs in. Defaults to this process's own. */
+  cwd?: string;
+  /** Given every piece of standard output as it arrives, including what is not kept. */
+  onStdout?(chunk: Buffer): void;
 }
 
 export interface ExecResult {
@@ -46,7 +50,11 @@ export function exec(
       return;
     }
 
-    const child = spawn(file, [...args], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(file, [...args], {
+      cwd: options.cwd,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let outBytes = 0;
@@ -59,6 +67,7 @@ export function exec(
     };
     child.stdout.on('data', (chunk: Buffer) => {
       outBytes = collect(out, outBytes, chunk);
+      options.onStdout?.(chunk);
     });
     child.stderr.on('data', (chunk: Buffer) => {
       errBytes = collect(err, errBytes, chunk);

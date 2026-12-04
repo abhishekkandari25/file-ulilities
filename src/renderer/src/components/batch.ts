@@ -18,6 +18,12 @@ export interface RunPlan {
    * for a retry control.
    */
   retryable?(job: Job): boolean;
+  /**
+   * Why nothing can start with these settings, for a reason outside the
+   * options themselves (which `validate` covers): an add-on that cannot do
+   * what they ask. Shown in place of the next step; null when nothing blocks.
+   */
+  blocker?: string | null;
   /** Runs just before the batch starts, e.g. to hand over the passwords. */
   prepare?(): Promise<void>;
 }

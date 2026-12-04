@@ -6,8 +6,14 @@
  * This file must stay free of runtime imports other than constants: it is
  * shared with the sandboxed window.
  */
-export const ADDON_IDS = ['ffmpeg'] as const;
+export const ADDON_IDS = ['ffmpeg', '7zip'] as const;
 export type AddonId = (typeof ADDON_IDS)[number];
+
+/**
+ * Where the programs of the installed add-ons are: add-on → program name →
+ * absolute path. An add-on that is not installed is simply absent.
+ */
+export type AddonPrograms = Partial<Record<AddonId, Record<string, string>>>;
 
 /** How an add-on came to be on this computer. */
 export type AddonSource =
@@ -36,7 +42,7 @@ export interface AddonInfo {
   title: string;
   /** What it is for, in a sentence. */
   summary: string;
-  /** The tools that need it. */
+  /** Which tools use it, and for what, in a sentence. */
   usedBy: string;
   /** The programs it consists of, by name. */
   programs: readonly string[];
@@ -60,6 +66,12 @@ export interface InstalledAddon {
   verified: boolean;
   /** Where it is: the app's own folder for it, or the user's program. */
   location: string;
+  /**
+   * What it can do, as far as the tools need to know: for ffmpeg, the
+   * encoders and filters of the Video tool's that it has. Null when that is
+   * not known (not asked yet, or it did not say), or this add-on is not asked.
+   */
+  features: readonly string[] | null;
 }
 
 /** What is happening to an add-on right now. */
@@ -77,8 +89,9 @@ export interface AddonState {
   /** The last thing that went wrong, in words. Cleared when something new starts. */
   error: string | null;
   /**
-   * A copy found on this computer (on the PATH) that could be used as it is.
-   * It has not been run: it is only run when the user chooses it.
+   * A copy found on this computer (on the PATH, or where its installer puts
+   * it) that could be used as it is. It has not been run: it is only run when
+   * the user chooses it.
    */
   foundAt: string | null;
 }

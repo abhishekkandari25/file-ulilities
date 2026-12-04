@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ToolManifest } from './types';
 
 /** Which engine removes the protection from a file. */
-export type UnlockKind = 'pdf' | 'office' | 'office-legacy' | 'zip';
+export type UnlockKind = 'pdf' | 'office' | 'office-legacy' | 'zip' | '7z' | 'rar';
 
 const KIND_BY_EXT: Record<string, UnlockKind> = {
   '.pdf': 'pdf',
@@ -32,6 +32,10 @@ const KIND_BY_EXT: Record<string, UnlockKind> = {
   '.ppt': 'office-legacy',
 
   '.zip': 'zip',
+
+  // Opened by the 7-Zip add-on; without it the tool says so per file.
+  '.7z': '7z',
+  '.rar': 'rar',
 };
 
 export const UNLOCK_INPUT_EXTS: readonly string[] = Object.keys(KIND_BY_EXT);
@@ -62,7 +66,10 @@ export const unlockManifest: ToolManifest<UnlockOptions> = {
   optionsSchema: UnlockOptionsSchema,
   defaults: { copyUnprotected: false },
   presets: [],
-  // An unlocked copy is the same kind of file as its original.
-  outputExt: (inputExt) => inputExt,
+  // An unlocked copy is the same kind of file as its original. The one
+  // exception is RAR, which only its maker's own program can write: its copy
+  // is a ZIP archive, and the row says so.
+  outputExt: (inputExt) => (unlockKindForExt(inputExt) === 'rar' ? '.zip' : inputExt),
   usesSecrets: true,
+  usesAddons: ['7zip'],
 };

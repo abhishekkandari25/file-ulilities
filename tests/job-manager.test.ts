@@ -5,6 +5,7 @@ import { DEFAULT_OUTPUT_RULES, partialPathFor, type OutputRules } from '@shared/
 import { imagesManifest } from '@shared/tools/images';
 import { imagesToPdfManifest } from '@shared/tools/images-to-pdf';
 import type { ToolId } from '@shared/tools';
+import { videoManifest } from '@shared/tools/video';
 import { pathKey } from '../src/main/files/output-path';
 import { JobManager } from '../src/main/jobs/job-manager';
 import type { TaskEvents, TaskHandle, TaskRunner } from '../src/main/jobs/task-runner';
@@ -303,6 +304,32 @@ describe('running a batch', () => {
     t.runner.finish(done());
     t.runner.finish(done());
     expect(t.statuses()['d.jpg']).toBe('processing');
+  });
+});
+
+describe('per-tool limits', () => {
+  it('runs one video at a time and leaves the other workers to other tools', async () => {
+    await t.manager.addInputs('video', files('a.mp4', 'b.mov'), []);
+    await t.manager.addInputs('images', files('c.jpg', 'd.jpg'), []);
+    const startVideo = () => t.manager.start('video', videoManifest.defaults, DEFAULT_OUTPUT_RULES);
+
+    expect(startVideo()).toEqual({ ok: true });
+    expect(t.runner.busy).toBe(1);
+    expect(t.statuses()).toMatchObject({ 'a.mp4': 'processing', 'b.mov': 'queued' });
+
+    // The free worker goes to another tool, not to a second video.
+    t.start();
+    expect(t.runner.busy).toBe(2);
+    expect(t.statuses()).toMatchObject({ 'c.jpg': 'processing', 'd.jpg': 'queued' });
+
+    t.runner.finish(done(), (task) => task.toolId === 'video');
+    expect(t.byName('a.mp4').status).toBe('done');
+    // Whichever tool's turn comes first, the second video starts once a worker is free.
+    while (t.statuses()['b.mov'] === 'queued') {
+      t.runner.finish(done(), (task) => task.toolId === 'images');
+    }
+    expect(t.statuses()['b.mov']).toBe('processing');
+    expect(t.runner.inFlight.filter((entry) => entry.task.toolId === 'video')).toHaveLength(1);
   });
 });
 

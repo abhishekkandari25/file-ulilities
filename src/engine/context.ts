@@ -1,3 +1,4 @@
+import type { AddonId } from '@shared/addons';
 import type { EngineTask, Outcome } from '@shared/engine-protocol';
 import type { ExecOptions, ExecResult } from './lib/exec';
 
@@ -18,13 +19,18 @@ export interface JobContext {
   /** Absolute path of a bundled engine, or null when this build does not include it. */
   binary(name: BundledBinary): string | null;
   /**
+   * The programs of an add-on (name → absolute path), or null when it is not
+   * installed, or this tool does not use it.
+   */
+  addon(id: AddonId): Record<string, string> | null;
+  /**
    * Runs a command-line engine to completion. The child is killed if the task
    * is aborted. A non-zero exit code is returned, not thrown.
    */
   exec(
     file: string,
     args: readonly string[],
-    options?: Pick<ExecOptions, 'stdin' | 'maxOutputBytes'>,
+    options?: Pick<ExecOptions, 'stdin' | 'maxOutputBytes' | 'cwd' | 'onStdout'>,
   ): Promise<ExecResult>;
 }
 

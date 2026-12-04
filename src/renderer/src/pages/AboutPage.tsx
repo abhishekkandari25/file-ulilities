@@ -21,6 +21,7 @@ const SCOPE = [
   'Unlock removes a password you know. It never guesses, recovers or cracks a password.',
   'Limits that never needed a password are lifted as well: print and copy limits on PDFs, and edit protection in Word, Excel and PowerPoint files (a "password to modify", protected sheets, locked workbooks, restricted editing).',
   'Edit protection can only be removed from the current Office formats (.docx, .xlsx, .pptx), not from the older .doc, .xls and .ppt.',
+  '7z and RAR archives need the 7-Zip add-on. They are unpacked and packed again without the password, so the copy holds the same files but is a new archive; a RAR comes back as a ZIP, because only WinRAR itself can write RAR.',
   'PDF Compress changes only the pictures inside a PDF. Text, fonts and drawings are left as they are, and a signed PDF is left alone unless you say otherwise.',
 ];
 
@@ -45,6 +46,7 @@ const NOTICES = [
   'libheif and libde265 (LGPL-3.0) — reading HEIC/HEIF photos',
   'bmp-ts and decode-ico (MIT) — reading BMP and ICO files',
   'ffmpeg (GPL-3.0-or-later) — an optional add-on, installed separately and run as a separate program; it is not part of this app',
+  '7-Zip (LGPL-2.1-or-later, with a restriction on its RAR code) — an optional add-on for unlocking 7z and RAR archives, installed separately and run as a separate program; it is not part of this app',
   'Electron, React, Tailwind CSS (MIT)',
 ];
 

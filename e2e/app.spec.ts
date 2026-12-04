@@ -333,10 +333,34 @@ test('nothing tried to leave the machine, and the block is live', async () => {
 });
 
 test('other pages render', async () => {
-  await page.getByRole('navigation').getByRole('button', { name: 'Video' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Audio' }).click();
   await expect(page.getByText('Not available yet')).toBeVisible();
   await page.getByRole('navigation').getByRole('button', { name: 'About & Privacy' }).click();
   await expect(page.getByText(/Every file is processed on this computer/)).toBeVisible();
   await expect(page.getByText(/Electron \d+/)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('5-about.png') });
+});
+
+// Last: it replaces a handler in the main process for the rest of the run.
+test('a start the main process throws on says why, instead of doing nothing', async () => {
+  const uncaught: string[] = [];
+  page.on('pageerror', (error) => uncaught.push(error.message));
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('batch:start');
+    ipcMain.handle('batch:start', () => {
+      throw new Error('The engine is gone.');
+    });
+  });
+
+  // The two pictures combined earlier are still listed, so the PDF can be made again.
+  await page.getByRole('navigation').getByRole('button', { name: 'Images' }).click();
+  await page.getByRole('tab', { name: 'Combine into PDF' }).click();
+  const create = page.getByRole('button', { name: 'Create PDF' });
+  await create.click();
+  await expect(page.getByRole('status')).toHaveText(
+    'Could not start: The engine is gone. Try again, or restart the app.',
+  );
+  await expect(create).toBeEnabled();
+  expect(uncaught).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath('start-failed.png') });
 });

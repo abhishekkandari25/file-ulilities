@@ -1,4 +1,4 @@
-import { Ban, CircleSlash, Copy, KeyRound, LockKeyholeOpen } from 'lucide-react';
+import { Ban, CircleSlash, Copy, KeyRound, LockKeyholeOpen, Puzzle } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import type { OutputRules } from '@shared/output-rules';
 import { unlockManifest } from '@shared/tools/unlock';
@@ -6,6 +6,7 @@ import { PageHeader } from '../../app/PageHeader';
 import { plural, type BatchSituation, type NextStep, type RunPlan } from '../../components/batch';
 import { ToolWorkspace } from '../../components/ToolWorkspace';
 import { Checkbox } from '../../components/ui';
+import { useAddonsStore } from '../../store/addons';
 import { countByCode } from '../../store/queue';
 import { useOutputRules, useToolOptions } from '../../store/settings';
 import { registerPresenter } from '../look';
@@ -30,6 +31,8 @@ registerPresenter('unlock', (job) => {
       return { label: 'Wrong password', tone: 'needs-you', icon: KeyRound };
     case 'unsupported':
       return { label: 'Not supported', icon: Ban };
+    case 'addon-missing':
+      return { label: 'Needs add-on', tone: 'needs-you', icon: Puzzle };
     default:
       return undefined;
   }
@@ -55,10 +58,12 @@ function whereCopiesAre(rules: OutputRules, one: boolean): string {
   }
 }
 
-/** Unlock: remove a password the user knows from PDFs, Office files and ZIPs. */
+/** Unlock: remove a password the user knows from PDFs, Office files and archives. */
 export function UnlockPage() {
   const [options, setOptions] = useToolOptions(unlockManifest);
   const [rules] = useOutputRules();
+  // 7z and RAR archives are opened by an add-on, which may not be installed.
+  const hasArchiveEngine = useAddonsStore((state) => Boolean(state.states['7zip']?.installed));
   const boxes = useUnlockSession((state) => state.boxes);
   const lastRun = useUnlockSession((state) => state.lastRun);
   const serial = useUnlockSession((state) => state.serial);
@@ -78,13 +83,14 @@ export function UnlockPage() {
       tag,
       retryable: (job) =>
         worthRetrying(job, passwords, lastRun) ||
-        (copyUnprotected && job.status === 'skipped' && job.code === 'not-protected'),
+        (copyUnprotected && job.status === 'skipped' && job.code === 'not-protected') ||
+        (hasArchiveEngine && job.code === 'addon-missing'),
       prepare: async () => {
         await window.api.secrets.set('unlock', passwords);
         useUnlockSession.getState().markRun(tag, passwords);
       },
     }),
-    [tag, passwords, lastRun, copyUnprotected],
+    [tag, passwords, lastRun, copyUnprotected, hasArchiveEngine],
   );
 
   const nextStep = ({ stats, active, startable, retrying }: BatchSituation): NextStep | null => {
@@ -115,6 +121,13 @@ export function UnlockPage() {
           passwords.length > 1
             ? `None of those passwords opened ${what}. Type another above, then press Enter.`
             : `That password did not open ${what}. Type another above, then press Enter.`,
+      };
+    }
+    const needAddon = countByCode(stats, 'addon-missing');
+    if (needAddon > 0 && !hasArchiveEngine) {
+      return {
+        tone: 'warn',
+        text: `${plural(needAddon, 'archive needs', 'archives need')} the 7-Zip add-on, which opens 7z and RAR. Install it on the Add-Ons page, then come back and try again.`,
       };
     }
     if (startable > 0 && passwords.length === 0) {
@@ -157,7 +170,7 @@ export function UnlockPage() {
         )}
         startLabel={startLabel}
         dropHint="locked files or folders"
-        kinds="PDF, Word, Excel, PowerPoint and ZIP"
+        kinds="PDF, Word, Excel, PowerPoint, ZIP, 7z and RAR"
         plan={plan}
         nextStep={nextStep}
         showSizes={false}

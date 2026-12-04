@@ -1,3 +1,4 @@
+import type { AddonId, AddonPrograms } from '@shared/addons';
 import type { Outcome } from '@shared/engine-protocol';
 import type {
   AddResult,
@@ -25,6 +26,7 @@ export interface JobManagerDeps {
   ): Promise<ExpandResult>;
   exists(path: string): boolean;
   isDirectory(path: string): boolean;
+  /** Removes a half-written output: a file, or a folder for tools that work in one. */
   removeFile(path: string): Promise<void>;
   onJobs(update: JobsUpdate): void;
   onBatch(state: BatchState): void;
@@ -37,6 +39,11 @@ export interface JobManagerDeps {
    * task starts, so a password added mid-batch applies to what follows.
    */
   secretsFor?(toolId: ToolId): readonly string[];
+  /**
+   * Where the programs of an installed add-on are, or null. Read at the moment
+   * each task starts, so an add-on installed mid-batch serves what follows.
+   */
+  programsOf?(id: AddonId): Record<string, string> | null;
   /** Told whenever the overall picture changes; drives the taskbar progress bar. */
   onActivity?(activity: Activity): void;
 }
@@ -428,6 +435,7 @@ export class JobManager {
     // Tasks cancelled a moment ago may still hold their output files.
     for (const task of st.running.values()) if (task.cancelled) return false;
     const tool = getTool(st.toolId);
+    if (tool.maxConcurrent !== undefined && st.running.size >= tool.maxConcurrent) return false;
     return tool.mode === 'aggregate' ? this.launchAggregate(st, tool) : this.launchSingle(st, tool);
   }
 
@@ -474,6 +482,7 @@ export class JobManager {
         outputPath: plan.path,
         options: st.options,
         ...this.secretsOf(tool),
+        ...this.addonsOf(tool),
       },
       {
         onProgress: (jobId, value) => this.onProgress(st, jobId, value),
@@ -529,6 +538,7 @@ export class JobManager {
         outputPath: plan.path,
         options: st.options,
         ...this.secretsOf(tool),
+        ...this.addonsOf(tool),
       },
       {
         onProgress: (jobId, value) => this.onProgress(st, jobId, value),
@@ -666,6 +676,17 @@ export class JobManager {
   private secretsOf(tool: AnyToolManifest): { secrets?: string[] } {
     if (!tool.usesSecrets) return {};
     return { secrets: [...(this.deps.secretsFor?.(tool.id) ?? [])] };
+  }
+
+  /** Where the add-ons a tool uses are right now; the ones not installed are left out. */
+  private addonsOf(tool: AnyToolManifest): { addons?: AddonPrograms } {
+    if (!tool.usesAddons) return {};
+    const addons: AddonPrograms = {};
+    for (const id of tool.usesAddons) {
+      const programs = this.deps.programsOf?.(id);
+      if (programs) addons[id] = programs;
+    }
+    return { addons };
   }
 
   private activity(): Activity {

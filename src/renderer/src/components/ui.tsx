@@ -95,7 +95,8 @@ interface SelectProps<T extends string> extends Omit<
   'value' | 'onChange'
 > {
   value: T;
-  options: ReadonlyArray<{ value: T; label: string }>;
+  /** `disabled`: shown, but cannot be chosen (the label should say why). */
+  options: ReadonlyArray<{ value: T; label: string; disabled?: boolean }>;
   onChange(value: T): void;
   label: string;
 }
@@ -117,7 +118,7 @@ export function Select<T extends string>({
       {...rest}
     >
       {options.map((option) => (
-        <option key={option.value} value={option.value}>
+        <option key={option.value} value={option.value} disabled={option.disabled}>
           {option.label}
         </option>
       ))}

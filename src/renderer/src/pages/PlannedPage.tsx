@@ -10,14 +10,6 @@ interface Planned {
 }
 
 const PLANNED: Partial<Record<PageId, Planned>> = {
-  video: {
-    title: 'Video',
-    subtitle: 'Compress and convert MP4, MOV and MKV in bulk.',
-    points: [
-      'Compression presets, resolution caps, codec and container conversion, aspect-ratio crop.',
-      'Runs on ffmpeg, which is installed separately from the Add-Ons page.',
-    ],
-  },
   audio: {
     title: 'Audio',
     subtitle: 'Trim, convert and normalise MP3, AAC/M4A, WAV and OGG/Opus in bulk.',

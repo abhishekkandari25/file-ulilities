@@ -6,6 +6,7 @@ import type { AnyToolManifest } from '@shared/tools';
 import { computeStats, useQueueStore, type QueueStats } from '../store/queue';
 import { lookOf } from '../tools/look';
 import { plural, type BatchSituation, type NextStep, type RunPlan } from './batch';
+import { startFailure } from './start-failure';
 import { Button, cx } from './ui';
 
 interface BatchBarProps {
@@ -100,17 +101,24 @@ export function BatchBar({
     startable: waiting + retryIds.length,
     retrying: retryIds.length,
   };
-  // Options that are valid but would change nothing: say why instead of running.
-  const problem = useMemo(() => tool.validate?.(options) ?? null, [tool, options]);
+  // Options that are valid but would change nothing, or that the tool cannot
+  // carry out on this computer: say why instead of running.
+  const blocker = plan?.blocker ?? null;
+  const problem = useMemo(() => tool.validate?.(options) ?? blocker, [tool, options, blocker]);
   const canStart = phase === 'idle' && situation.startable > 0 && problem === null;
 
   const start = async (): Promise<void> => {
     if (!canStart) return;
     onMessage(null);
-    await plan?.prepare?.();
-    if (retryIds.length > 0) await api.queue.retry(tool.id, retryIds);
-    const response = await api.batch.start(tool.id, options, rules, plan?.tag);
-    if (!response.ok) onMessage(response.error);
+    try {
+      await plan?.prepare?.();
+      if (retryIds.length > 0) await api.queue.retry(tool.id, retryIds);
+      const response = await api.batch.start(tool.id, options, rules, plan?.tag);
+      if (!response.ok) onMessage(response.error);
+    } catch (error) {
+      // Otherwise the click would seem to do nothing at all.
+      onMessage(startFailure(error));
+    }
   };
   // Always the latest closure, so a caller never starts with stale options.
   useEffect(() => {

@@ -5,12 +5,15 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { configure, Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AddonState } from '@shared/addons';
+import { ADDON_IDS, type AddonState } from '@shared/addons';
 import { binFolderName } from '@shared/platform';
 import { exec } from '../src/engine/lib/exec';
 import {
   ADDONS,
   CATALOG,
+  fileNameOf,
+  isOlderVersion,
+  ownHint,
   programFileName,
   targetFor,
   type AddonDefinition,
@@ -301,6 +304,27 @@ const STAND_IN: AddonDefinition = {
     // this well: like ffmpeg and ffprobe, each program has its own answer.
     { name: 'qpdf2', versionArgs: ['--version'], versionPattern: /^qpdf2 version (\S+)/m },
   ],
+  // Asked nothing beyond its version, and looked for nowhere but where a test says.
+  features: undefined,
+  knownDirs: undefined,
+};
+
+/**
+ * The stand-in, asked what it can do. qpdf answers `--version` twice over;
+ * that both answers reach `parse`, in order, is what is checked.
+ */
+const ASKED: string[][] = [];
+const FEATURED: AddonDefinition = {
+  ...STAND_IN,
+  features: {
+    queries: [['--version'], ['--version']],
+    parse: (outputs) => {
+      ASKED.push([...outputs]);
+      return outputs.length === 2 && outputs.every((o) => /^qpdf version /m.test(o))
+        ? ['libx264', 'aac']
+        : null;
+    },
+  },
 };
 
 /** The stand-in as an archive: every file of the qpdf folder, under `top`. */
@@ -355,7 +379,7 @@ async function rig(
   const manager = new AddonManager({
     root,
     platform: process.platform,
-    definitions: { ffmpeg: options.definition ?? STAND_IN },
+    definitions: { ...ADDONS, ffmpeg: options.definition ?? STAND_IN },
     targets: { ffmpeg: options.target ?? null },
     fetch: (url, signal) => {
       fetched.push(url);
@@ -747,6 +771,232 @@ describe('using a copy the user already has', () => {
     expect(r.ran).toEqual([join(bin, exe('qpdf')), join(bin, exe('qpdf2'))]);
     expect(only(r)).toMatchObject({ installed: { source: 'own' }, foundAt: null });
   });
+
+  it('refuses a copy older than the add-on allows, and says which version is needed', async () => {
+    const bin = await ownInstall();
+    const r = await rig({ definition: { ...STAND_IN, minVersion: '999.1' } });
+    const result = await r.manager.useOwn('ffmpeg', join(bin, exe('qpdf')));
+    expect(result).toMatchObject({ ok: false, cancelled: false });
+    expect(result.ok === false && !result.cancelled && result.error).toMatch(
+      /^qpdf \S+ is too old to be used safely: version 999\.1 or newer is needed\. Nothing was changed\.$/,
+    );
+    expect(only(r).installed).toBeNull();
+
+    // The same copy passes a floor it reaches.
+    const lenient = await rig({ definition: { ...STAND_IN, minVersion: '1.0' } });
+    expect(await lenient.manager.useOwn('ffmpeg', join(bin, exe('qpdf')))).toEqual({ ok: true });
+  });
+
+  it('asks it what it can do, and asks again after a restart, as it may have been upgraded', async () => {
+    const bin = await ownInstall();
+    const main = join(bin, exe('qpdf'));
+    const r = await rig({ definition: FEATURED });
+    expect(await r.manager.useOwn('ffmpeg', main)).toEqual({ ok: true });
+    // Its version from both programs, then its two questions, from the main one.
+    expect(r.ran).toEqual([main, join(bin, exe('qpdf2')), main, main]);
+    expect(only(r).installed?.features).toEqual(['libx264', 'aac']);
+
+    const again = await rig({ root: r.root, definition: FEATURED });
+    expect(only(again).installed?.features).toEqual(['libx264', 'aac']);
+    expect(again.ran).toEqual([]);
+    await again.manager.refreshFeatures();
+    expect(again.ran).toEqual([main, main]);
+    // The same answer: nothing to tell the window.
+    expect(again.states).toEqual([]);
+  });
+
+  it('looks first in the folders its installers use, and starts the picker there', async () => {
+    const here =
+      process.platform === 'darwin' || process.platform === 'win32' ? process.platform : 'other';
+    const bin = await ownInstall();
+    const empty = await fresh('empty');
+    const onPath = await ownInstall();
+    const known = (dirs: string[]): AddonDefinition => ({
+      ...STAND_IN,
+      knownDirs: { [here]: dirs },
+    });
+
+    const r = await rig({
+      definition: known([join(dir, 'nowhere'), empty, bin]),
+      searchDirs: [onPath],
+    });
+    expect(only(r).foundAt).toBe(join(bin, exe('qpdf')));
+    expect(r.manager.pickerStartOf('ffmpeg')).toBe(bin);
+
+    // Nothing found: the picker opens in the first of those folders that exists.
+    const none = await rig({ definition: known([join(dir, 'nowhere'), empty]) });
+    expect(only(none).foundAt).toBeNull();
+    expect(none.manager.pickerStartOf('ffmpeg')).toBe(empty);
+    expect((await rig()).manager.pickerStartOf('ffmpeg')).toBeUndefined();
+  });
+});
+
+describe('what an add-on can do', () => {
+  let archivePath: string;
+  let target: AddonTarget;
+  beforeAll(async () => {
+    const archive = await standInArchive();
+    archivePath = join(await fresh('import'), 'a.zip');
+    await writeFile(archivePath, archive);
+    target = targetOf(archive);
+  });
+  /** The pinned file is imported, so nothing is asked. */
+  const pinned = (options: Parameters<typeof rig>[0]): Promise<Rig> => rig({ target, ...options });
+
+  it('is asked once, at install, and remembered', async () => {
+    ASKED.length = 0;
+    const r = await pinned({ definition: FEATURED });
+    expect(await r.manager.importArchive('ffmpeg', archivePath)).toMatchObject({ ok: true });
+    expect(ASKED).toHaveLength(1);
+    expect(only(r).installed?.features).toEqual(['libx264', 'aac']);
+
+    const again = await pinned({ root: r.root, definition: FEATURED });
+    await again.manager.refreshFeatures();
+    expect(only(again).installed?.features).toEqual(['libx264', 'aac']);
+    // Its own folder's copy does not change under it: not asked again.
+    expect(again.ran).toEqual([]);
+  });
+
+  it('never stands in the way: a copy whose answers cannot be read is installed all the same', async () => {
+    const r = await pinned({
+      definition: {
+        ...FEATURED,
+        features: { queries: [['--no-such-option']], parse: FEATURED.features!.parse },
+      },
+    });
+    expect(await r.manager.importArchive('ffmpeg', archivePath)).toMatchObject({ ok: true });
+    expect(only(r).installed).toMatchObject({ source: 'import', features: null });
+  });
+
+  it('is asked later when it was not known, and the window is told', async () => {
+    const before = await pinned({ definition: STAND_IN });
+    await before.manager.importArchive('ffmpeg', archivePath);
+    expect(only(before).installed?.features).toBeNull();
+
+    const r = await pinned({ root: before.root, definition: FEATURED });
+    expect(only(r).installed?.features).toBeNull();
+    await r.manager.refreshFeatures();
+    expect(r.states.at(-1)?.installed?.features).toEqual(['libx264', 'aac']);
+
+    // And remembered from then on.
+    const later = await pinned({ root: before.root, definition: FEATURED });
+    expect(only(later).installed?.features).toEqual(['libx264', 'aac']);
+  });
+
+  it('changes nothing an action has changed in the meantime', async () => {
+    const before = await pinned({ definition: STAND_IN });
+    await before.manager.importArchive('ffmpeg', archivePath);
+    const r = await pinned({ root: before.root, definition: FEATURED });
+    const refreshing = r.manager.refreshFeatures();
+    await r.manager.remove('ffmpeg');
+    await refreshing;
+    expect(only(r).installed).toBeNull();
+    const later = await pinned({ root: before.root, definition: FEATURED });
+    expect(only(later).installed).toBeNull();
+  });
+});
+
+// ── The 7-Zip add-on's own rules ───────────────────────────────────────────
+
+describe('the 7-Zip add-on', () => {
+  const sevenZip = ADDONS['7zip'].programs[0]!;
+  const version = (output: string): string | undefined => sevenZip.versionPattern.exec(output)?.[1];
+
+  // What `7z i` prints, cut down to the lines that matter.
+  const listing = (banner: string, codecs: string[], eol = '\n'): string =>
+    [
+      '',
+      banner,
+      '',
+      'Formats:',
+      ' 0  ...F..................  Rar      rar r00       R a r ! 1A 07 00',
+      ' 0  ...F..................  Rar5     rar r00       R a r ! 1A 07 01 00',
+      ' 0  C...F........m+.wd.hc.  7z       7z            7 z BC AF 27 1C',
+      '',
+      'Codecs:',
+      ' 0 4ED   303011B BCJ2',
+      ' 0  ED     30101 LZMA',
+      ...codecs,
+      '',
+      'Hashers:',
+      ' 0    4        1 CRC32',
+      '',
+    ].join(eol);
+  const RAR_CODECS = [' 0   D     40303 Rar3', ' 0   D     40305 Rar5'];
+  const FULL = '7-Zip 26.06 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06';
+
+  it('recognises the full 7-Zip, by whatever name the system gives it', () => {
+    expect(version(listing(FULL, RAR_CODECS, '\r\n'))).toBe('26.06');
+    // On Linux and macOS the program is 7zz, says so with "(z)", and has its
+    // decoders built in rather than in a library, so that column is empty.
+    const unix = '7-Zip (z) 26.06 (arm64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06';
+    expect(version(listing(unix, ['     D     40303 Rar3', '     D     40305 Rar5']))).toBe(
+      '26.06',
+    );
+  });
+
+  it('refuses its reduced versions, the old p7zip, and anything that is not 7-Zip', () => {
+    for (const banner of [
+      '7-Zip (a) 26.06 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06',
+      '7-Zip (r) 26.06 (x86) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06',
+      '7-Zip [64] 16.02 : Copyright (c) 1999-2016 Igor Pavlov : 2016-05-21',
+      'UnRAR 7.10 freeware      Copyright (c) 1993-2026 Alexander Roshal',
+      'qpdf version 12.2.0',
+    ]) {
+      expect(version(listing(banner, RAR_CODECS)), banner).toBeUndefined();
+    }
+  });
+
+  it('refuses a build that names RAR among its formats but cannot unpack it', () => {
+    // What a copy built with the RAR decoders taken out is expected to print;
+    // Homebrew's formula builds it that way.
+    expect(version(listing(FULL.replace('7-Zip', '7-Zip (z)'), []))).toBeUndefined();
+  });
+
+  it('accepts nothing older than the first version safe to hand a stranger’s archive', () => {
+    expect(ADDONS['7zip'].minVersion).toBe('25.01');
+    expect(isOlderVersion('22.01', '25.01')).toBe(true);
+    expect(isOlderVersion('25.00', '25.01')).toBe(true);
+    expect(isOlderVersion('25.01', '25.01')).toBe(false);
+    expect(isOlderVersion('26.06', '25.01')).toBe(false);
+    // Compared number by number, not as text.
+    expect(isOlderVersion('9.9', '9.10')).toBe(true);
+    expect(isOlderVersion('10.0', '9.10')).toBe(false);
+    expect(isOlderVersion('9', '9.0.1')).toBe(true);
+  });
+
+  it('goes by 7z.exe on Windows and 7zz everywhere else', () => {
+    expect(fileNameOf(sevenZip, 'win32')).toBe('7z.exe');
+    expect(fileNameOf(sevenZip, 'linux')).toBe('7zz');
+    expect(fileNameOf(sevenZip, 'darwin')).toBe('7zz');
+    // A program with one name everywhere keeps it.
+    expect(fileNameOf(ADDONS.ffmpeg.programs[0]!, 'win32')).toBe('ffmpeg.exe');
+    expect(fileNameOf(ADDONS.ffmpeg.programs[0]!, 'linux')).toBe('ffmpeg');
+  });
+
+  it('says how to get a copy that will be accepted', () => {
+    expect(ownHint('7zip', 'win32')).toBe('For example with winget: winget install 7zip.7zip');
+    expect(ownHint('7zip', 'darwin')).toMatch(/7-zip\.org.*Homebrew.*not accepted/);
+    expect(ownHint('7zip', 'linux')).toMatch(/7-zip\.org/);
+    // The plain Homebrew ffmpeg cannot turn HDR into standard-range H.264.
+    expect(ownHint('ffmpeg', 'darwin')).toBe('For example with Homebrew: brew install ffmpeg-full');
+    expect(ownHint('ffmpeg', 'freebsd')).toBe(
+      'For example with your package manager: sudo apt install ffmpeg',
+    );
+  });
+
+  it('is told apart on the Add-Ons page: its own name, its own tools, its own programs', async () => {
+    const r = await rig();
+    const [, card] = r.manager.list();
+    expect(card!.info).toMatchObject({
+      id: '7zip',
+      title: 'Archive engine (7-Zip)',
+      usedBy: 'Unlock needs it for those two kinds of file.',
+      programs: [process.platform === 'win32' ? '7z' : '7zz'],
+      download: null,
+    });
+    expect(card!.installed).toBeNull();
+  });
 });
 
 describe('remembering what is installed', () => {
@@ -818,23 +1068,28 @@ describe('the pinned catalogue', () => {
   });
 
   it('names its files consistently, and matches the mirror files when they are here', async () => {
-    const entry = CATALOG.ffmpeg!;
-    for (const [key, target] of Object.entries(entry.targets)) {
-      expect(target.file).toBe(`ffmpeg-${entry.version}-${key}.zip`);
-      // `scripts/build-addon-mirror.mjs` leaves the files here on the machine
-      // that prepared them; elsewhere there is nothing to compare with.
-      const local = join(process.cwd(), 'release-addons', entry.release, target.file);
-      if (!existsSync(local)) continue;
-      expect((await stat(local)).size, target.file).toBe(target.bytes);
+    for (const id of ADDON_IDS) {
+      const entry = CATALOG[id]!;
+      expect(entry.release, id).toMatch(new RegExp(`^addons-${id}-`));
+      for (const [key, target] of Object.entries(entry.targets)) {
+        expect(target.file).toBe(`${id}-${entry.version}-${key}.zip`);
+        // `scripts/build-addon-mirror.mjs` leaves the files here on the machine
+        // that prepared them; elsewhere there is nothing to compare with.
+        const local = join(process.cwd(), 'release-addons', entry.release, target.file);
+        if (!existsSync(local)) continue;
+        expect((await stat(local)).size, target.file).toBe(target.bytes);
+      }
+      expect(Object.keys(entry.targets), id).toContain(binFolderName('win32', 'x64'));
     }
-    expect(Object.keys(entry.targets)).toContain(binFolderName('win32', 'x64'));
+    // The 7-Zip that is pinned is one the add-on's own floor lets in.
+    expect(isOlderVersion(CATALOG['7zip']!.version, ADDONS['7zip'].minVersion!)).toBe(false);
   });
 
   it('only ever takes the name of an add-on from the window', () => {
-    expect(Args.addon.safeParse(['ffmpeg']).success).toBe(true);
+    for (const id of ADDON_IDS) expect(Args.addon.safeParse([id]).success, id).toBe(true);
     for (const bad of [
       [],
-      ['7zip'],
+      ['winrar'],
       ['ffmpeg', 'https://evil.example/x.zip'],
       [{ id: 'ffmpeg' }],
       ['../ffmpeg'],

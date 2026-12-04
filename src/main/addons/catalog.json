@@ -24,5 +24,41 @@
         "sha256": "db82bea6b8b22806400368afc2d36e505050d77656201fae329d8a7a3203f018"
       }
     }
+  },
+  "7zip": {
+    "version": "26.06",
+    "release": "addons-7zip-26.06-1",
+    "targets": {
+      "linux-arm64": {
+        "file": "7zip-26.06-linux-arm64.zip",
+        "bytes": 1184830,
+        "sha256": "ec0cc9ce2afa9c460ed0d4c4643ec0df38be51b64c9f43a35ac2fd624193df32"
+      },
+      "linux-x64": {
+        "file": "7zip-26.06-linux-x64.zip",
+        "bytes": 1299019,
+        "sha256": "a8ecb9c2c3b0204171bc5f805be44a5ce3dca06481a97bf65b39e09ea8b06011"
+      },
+      "mac-arm64": {
+        "file": "7zip-26.06-mac-arm64.zip",
+        "bytes": 1273919,
+        "sha256": "f93725f7ab982b278706c8d2a210bd1ed5e6f07fea0dd400939e9e5885fd1dcd"
+      },
+      "mac-x64": {
+        "file": "7zip-26.06-mac-x64.zip",
+        "bytes": 1332768,
+        "sha256": "d8c2b01162c2c458c1f8bff73c57608b56aa5e1c199656a75513f32e1f990a76"
+      },
+      "win-arm64": {
+        "file": "7zip-26.06-win-arm64.zip",
+        "bytes": 1040295,
+        "sha256": "a52db5fd2ff4b3d3ff85ea225f0e47dd83224c861bfa73adac4db02f0e05db66"
+      },
+      "win-x64": {
+        "file": "7zip-26.06-win-x64.zip",
+        "bytes": 1115538,
+        "sha256": "db1b7b82f2b53be1c7e547b213a6367f604c1d0e06aab6b212a10aa328db2512"
+      }
+    }
   }
 }

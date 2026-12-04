@@ -8,13 +8,13 @@ import {
   type OpenDialogOptions,
 } from 'electron';
 import type { z } from 'zod';
-import type { AddonResult } from '@shared/addons';
+import type { AddonId, AddonResult } from '@shared/addons';
 import type { AppInfo } from '@shared/api';
 import { CH, type LinkKey } from '@shared/channels';
 import type { AddResult } from '@shared/jobs';
 import type { Settings } from '@shared/settings';
 import { getTool, type ToolId } from '@shared/tools';
-import { ADDONS, CATALOG, programFileName } from '../addons/definitions';
+import { ADDONS, CATALOG, fileNameOf } from '../addons/definitions';
 import type { AddonManager } from '../addons/manager';
 import type { JobManager } from '../jobs/job-manager';
 import { REPOSITORY } from '../project';
@@ -33,13 +33,19 @@ export interface IpcContext {
   applySettings(settings: Settings): void;
 }
 
+/** The release on this project's own repository that holds an add-on's files. */
+const addonFiles = (id: AddonId): string =>
+  `${REPOSITORY}/releases/tag/${CATALOG[id]?.release ?? ''}`;
+
 // Fixed destinations; the renderer can only choose a key.
 const LINKS: Record<LinkKey, string> = {
   repository: REPOSITORY,
   releases: `${REPOSITORY}/releases`,
   license: `${REPOSITORY}/blob/main/LICENSE`,
-  addonFiles: `${REPOSITORY}/releases/tag/${CATALOG.ffmpeg?.release ?? ''}`,
-  ffmpegLegal: 'https://ffmpeg.org/legal.html',
+  ffmpegFiles: addonFiles('ffmpeg'),
+  ffmpegLicence: 'https://ffmpeg.org/legal.html',
+  '7zipFiles': addonFiles('7zip'),
+  '7zipLicence': 'https://www.7-zip.org/license.txt',
 };
 
 const BACKED_OUT: AddonResult = { ok: false, cancelled: true };
@@ -163,7 +169,12 @@ export function registerIpc(ctx: IpcContext): void {
   ): Promise<AddonResult> => {
     const win = ctx.getWindow();
     if (!win) return BACKED_OUT;
-    const result = await dialog.showOpenDialog(win, { ...options, properties: ['openFile'] });
+    const result = await dialog.showOpenDialog(win, {
+      ...options,
+      // On a Mac, /opt/homebrew/bin/ffmpeg is a link into a versioned folder
+      // that the next `brew upgrade` deletes: the link is what is kept.
+      properties: ['openFile', 'noResolveAliases'],
+    });
     const path = result.filePaths[0];
     return result.canceled || !path ? BACKED_OUT : then(path);
   };
@@ -180,10 +191,12 @@ export function registerIpc(ctx: IpcContext): void {
     ),
   );
   handle(CH.addonsUseOwn, Args.addon, ([id]) => {
-    const main = ADDONS[id].programs[0]!.name;
+    const main = ADDONS[id].programs[0]!;
+    const start = ctx.addons.pickerStartOf(id);
     return pickFor(
       {
-        title: `Choose ${programFileName(main, process.platform)}`,
+        title: `Choose ${fileNameOf(main, process.platform)}`,
+        ...(start ? { defaultPath: start } : {}),
         // On Windows a program has an extension to filter by; elsewhere it has none.
         filters:
           process.platform === 'win32' ? [{ name: 'Programs', extensions: ['exe'] }] : undefined,

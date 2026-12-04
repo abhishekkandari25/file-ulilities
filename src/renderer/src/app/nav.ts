@@ -26,7 +26,7 @@ export const TOOL_NAV: readonly NavItem[] = [
   { id: 'images', label: 'Images', icon: Images, tools: ['images', 'images-to-pdf'] },
   { id: 'unlock', label: 'Unlock', icon: LockKeyholeOpen, tools: ['unlock'] },
   { id: 'pdf-compress', label: 'PDF Compress', icon: Shrink, tools: ['pdf-compress'] },
-  { id: 'video', label: 'Video', icon: Video, planned: true },
+  { id: 'video', label: 'Video', icon: Video, tools: ['video'] },
   { id: 'audio', label: 'Audio', icon: AudioLines, planned: true },
 ];
 

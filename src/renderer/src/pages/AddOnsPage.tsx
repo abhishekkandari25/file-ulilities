@@ -14,6 +14,7 @@ import {
 import type { ReactNode } from 'react';
 import type { AddonActivity, AddonState, InstalledAddon } from '@shared/addons';
 import { formatBytes } from '@shared/format';
+import { describeFfmpegFeatures } from '@shared/tools/video';
 import { PageHeader } from '../app/PageHeader';
 import { Button, cx } from '../components/ui';
 import { useAddonsStore } from '../store/addons';
@@ -63,6 +64,42 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+const listOf = (items: readonly string[]): string =>
+  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+
+/**
+ * What an installed ffmpeg can write, in the Video tool's terms, and what to
+ * do about what it cannot: a fuller copy, or the add-on's own download.
+ */
+function FfmpegAbilities({ state }: { state: AddonState }) {
+  const { info, installed } = state;
+  if (!installed?.features) return null;
+  const { can, cannot } = describeFfmpegFeatures(installed.features);
+  // The pinned download has everything; anything else may not.
+  const pinned = installed.source !== 'own' && installed.verified;
+  const letGo = installed.source === 'own' ? '“Stop using it”' : '“Remove”';
+  const remedy = pinned
+    ? null
+    : info.download
+      ? `The add-on’s own download can do all of it: choose ${letGo}, then download it.`
+      : `A fuller copy can do all of it. ${info.ownHint}, then choose ${letGo} and “Use my own copy”.`;
+  return (
+    <>
+      <Fact label="Can write">
+        {can.length > 0 ? `${listOf(can)}.` : 'None of the formats the Video tool offers.'}
+      </Fact>
+      {cannot.length > 0 && (
+        <Fact label="Cannot">
+          <span className="font-medium text-warn">{listOf(cannot)}.</span>{' '}
+          <span className="text-muted">
+            The Video tool greys these out.{remedy ? ` ${remedy}` : ''}
+          </span>
+        </Fact>
+      )}
+    </>
+  );
+}
+
 function LinkButton({ children, onClick }: { children: ReactNode; onClick(): void }) {
   return (
     <button
@@ -95,7 +132,7 @@ function AddonCard({ state }: { state: AddonState }) {
         <div className="min-w-0 flex-1">
           <h2 className="text-[14px] font-semibold">{info.title}</h2>
           <p className="mt-0.5 text-[12.5px] text-muted">
-            {info.summary} Needed by the {info.usedBy} tools.
+            {info.summary} {info.usedBy}
           </p>
         </div>
         <span
@@ -122,7 +159,7 @@ function AddonCard({ state }: { state: AddonState }) {
         <Fact label="Contains">{info.programs.join(' and ')}</Fact>
         <Fact label="Licence">
           {info.licence}. <span className="text-muted">{info.licenceNote}</span>{' '}
-          <LinkButton onClick={() => void api.app.openLink('ffmpegLegal')}>
+          <LinkButton onClick={() => void api.app.openLink(`${id}Licence`)}>
             About the licence
           </LinkButton>
         </Fact>
@@ -131,7 +168,7 @@ function AddonCard({ state }: { state: AddonState }) {
             <Fact label="Download">
               {main} {info.download.version} · {formatBytes(info.download.bytes)} · from{' '}
               <span className="font-medium">{info.download.host}</span>{' '}
-              <LinkButton onClick={() => void api.app.openLink('addonFiles')}>
+              <LinkButton onClick={() => void api.app.openLink(`${id}Files`)}>
                 The files and their source
               </LinkButton>
             </Fact>
@@ -150,6 +187,7 @@ function AddonCard({ state }: { state: AddonState }) {
             <Fact label="Version">
               {main} {installed.version}
             </Fact>
+            {id === 'ffmpeg' && <FfmpegAbilities state={state} />}
             <Fact label="Where">
               <span className="select-text break-all text-muted">{installed.location}</span>
             </Fact>
@@ -285,7 +323,7 @@ export function AddOnsPage() {
     <>
       <PageHeader
         title="Add-Ons"
-        subtitle="Optional programs that are too large to ship with the app. Nothing is fetched unless you ask."
+        subtitle="Optional programs that are too large, or too differently licensed, to ship with the app. Nothing is fetched unless you ask."
       />
       <div className="min-h-0 flex-1 overflow-y-auto bg-bg p-6">
         <div className="flex max-w-3xl flex-col gap-4">

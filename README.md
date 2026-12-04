@@ -1,13 +1,14 @@
 # File Utilities
 
 A desktop app for bulk file jobs — compress, resize and convert images, combine
-them into a PDF, remove a password you know from documents, shrink PDFs — that
-does all of its work on your own computer. No uploads, no telemetry, no account.
+them into a PDF, remove a password you know from documents, shrink PDFs,
+compress, convert, crop and cut videos — that does all of its work on your own
+computer. No uploads, no telemetry, no account.
 
 Built with Electron, React, TypeScript and Tailwind CSS. MIT licensed.
 
-> **Status: early.** Images, Unlock, PDF Compress and the Add-On Manager work
-> today. Video and Audio are planned and appear in the app as "Soon". There are no
+> **Status: early.** Images, Unlock, PDF Compress, Video and the Add-On Manager
+> work today. Audio is planned and appears in the app as "Soon". There are no
 > installers yet; run it from source.
 
 ## What works today
@@ -66,6 +67,8 @@ not guess, recover or crack passwords, and the original keeps its protection.
 | Word, Excel (`.doc` `.xls`)                       | removed (some old schemes are not supported) | kept: cannot be removed from the old formats                                         |
 | PowerPoint (`.ppt`)                               | untested                                     | kept                                                                                 |
 | ZIP                                               | removed                                      | —                                                                                    |
+| 7z (with the 7-Zip add-on)                        | removed                                      | —                                                                                    |
+| RAR (with the 7-Zip add-on)                       | removed; the copy is a ZIP                   | —                                                                                    |
 
 The password to open always has to be typed. Limits on editing never needed one:
 they are a note inside a file that already opens, asking the application to
@@ -75,18 +78,28 @@ refuse changes, and the copy simply leaves the note out.
   Nothing is varied or guessed. Caps Lock is pointed out, and so is a stray space
   at either end (the usual result of a paste), with a one-click fix.
 - Each row says what happened in plain words: **Unlocked**, **Wrong password**,
-  **Needs password**, **Not locked**, **Not supported**. When some files are still
-  locked, a new password box is ready; type and press Enter, and only those files
-  are tried again.
+  **Needs password**, **Not locked**, **Not supported**, **Needs add-on**. When
+  some files are still locked, a new password box is ready; type and press Enter,
+  and only those files are tried again.
 - A file that opens for anyone but cannot be printed, copied from or edited (a
   restricted PDF, a workbook with protected sheets, a document with a "password
   to modify") needs no password at all: add it and press Unlock.
 - Only the protecting element is taken out of an Office file. Every other part is
   copied as it is, and settings that are present but switched off are left alone.
-- Not supported yet: RAR and 7z archives, and OpenDocument files (`.odt`, `.ods`,
-  `.odp`).
+- 7z and RAR archives are opened by the optional [7-Zip add-on](#add-ons);
+  without it their rows say **Needs add-on**, and are tried again once it is
+  installed. 7-Zip cannot take a password off in place, so the archive is unpacked
+  and packed again: the copy holds the same files, folders, names and dates, but
+  it is a new archive. A RAR comes back as a ZIP, because only WinRAR itself can
+  write RAR. One password has to open the whole archive, the disk needs room for
+  the unpacked files while the copy is made, and an archive that holds links to
+  other files is refused rather than copied without them.
+- Not supported yet: OpenDocument files (`.odt`, `.ods`, `.odp`).
 - Tested against files written by LibreOffice as well as the app's own fixtures
-  (`tests/fixtures/office`). Microsoft Office itself has not been tried yet.
+  (`tests/fixtures/office`). Microsoft Office itself has not been tried yet. RAR
+  is tested with archives the test suite builds itself to the published RAR 5
+  format; archives written by WinRAR, the older RAR 4 format and multi-part
+  archives have not been tried yet.
 - Passwords are kept in memory only. They are never written to settings, logs or
   any file, never passed on a command line, and are gone when you close the app.
   An end-to-end test searches the app's whole profile folder for them.
@@ -108,6 +121,52 @@ refuse changes, and the copy simply leaves the note out.
 - Digitally signed PDFs are left out unless you tick a box for that run, because
   any rewrite invalidates the signature. Password-protected PDFs are left out
   with a pointer to Unlock.
+
+**Video** (with the [ffmpeg add-on](#add-ons))
+
+Takes MP4, MOV, MKV, WebM, AVI, WMV, MTS/M2TS, MPEG, 3GP and FLV. One video is
+worked on at a time, with every core; the other tools keep running beside it.
+
+| Save as               | Codec           | Notes                                                              |
+| --------------------- | --------------- | ------------------------------------------------------------------ |
+| Same as original      | each file's own | MP4, MOV, MKV and WebM stay as they are; the rest become H.264 MP4 |
+| MP4 · H.264           | H.264           | plays everywhere                                                   |
+| MP4 · H.265           | H.265 (HEVC)    | about half the size; tagged so Apple devices play it               |
+| MP4 · AV1, WebM · AV1 | AV1 (SVT-AV1)   | smallest, slowest to make                                          |
+| WebM · VP9            | VP9             | for websites                                                       |
+
+- **Quality** — High, Balanced or Small (constant quality: each file gets the
+  size its content needs); **Fit a file size**, for example "≤ 25 MB", in two
+  passes aimed at the size, where a long video is scaled down to stay watchable
+  and one that cannot fit is left out with the size it would need; or **Copy as
+  is**, with no re-encoding at all, so only the container, the cut and the
+  metadata change (a MOV becomes an MP4 in seconds). A video whose codec cannot
+  go into the new container is re-encoded at high quality instead, and its row
+  says so.
+- **Picture** — a cap on the shorter side (2160 down to 360, never enlarged) and
+  a centred crop to 16:9, 9:16, 1:1 or 4:5. Phone videos recorded sideways come
+  out upright.
+- **Cut** — one start and end for the whole batch, typed as "1:30" or "90". A
+  copied cut starts at the nearest keyframe, so it may begin a moment early.
+- **Sound** — kept (copied when it fits), made smaller, or removed. WebM gets
+  Opus, everything else AAC.
+- Metadata (location, dates, camera) is removed by default; each track's language
+  is kept. HDR stays HDR in H.265, AV1 and VP9, and is converted to standard range
+  for H.264. Subtitles are kept from MKV to MKV only, and the row says when they
+  were left out.
+- A re-compression that would not be smaller is not saved.
+- Only real video containers are opened: a playlist or a network address dressed
+  up as an `.mp4` is refused, and data tracks such as a camera's GPS log are never
+  copied.
+- Presets: Smaller MP4, ≤ 25 MB, Vertical 9:16, H.265 archive, AV1 for websites,
+  Change container only.
+- Software encoders only for now; encoding on the graphics card is not used.
+- Not every ffmpeg can write everything. The app asks the installed copy what it
+  has, shows it on the Add-Ons page, and greys out the formats and presets it
+  lacks. A video that needs something missing is refused before any work starts,
+  with a row that says what to change; "Same as original" moves to another codec
+  the container takes instead (its row says so). Changing the format, or
+  installing a fuller ffmpeg, makes the main button try those rows again.
 
 **The queue**
 
@@ -144,8 +203,8 @@ These are enforced in code and checked by tests, not just promised:
 - **No history.** The queue is forgotten when you quit. Only preferences are
   saved (`settings.json` in the app's user-data folder).
 - **Passwords stay in memory.** What you type under Unlock is never saved, logged
-  or put on a command line (the PDF engine reads it from standard input), and is
-  cleared when the window closes.
+  or put on a command line (the PDF and archive engines read it from standard
+  input), and is cleared when the window closes.
 - **A sandboxed UI.** The window has no Node.js access (`contextIsolation`,
   `sandbox`, no `nodeIntegration`). It can reach the main process only through a
   small typed bridge, and every call is origin-checked and schema-validated on the
@@ -154,8 +213,15 @@ These are enforced in code and checked by tests, not just promised:
 ## Add-ons
 
 Some engines are too large, or too differently licensed, to ship inside the app.
-The first is **ffmpeg** (with ffprobe), which the Video and Audio tools will use.
-It is a separate program under the GPL; the app runs it and stays MIT.
+There are two:
+
+- **ffmpeg** (with ffprobe), which the Video tool uses, and the Audio tool will.
+  GPL.
+- **7-Zip**, which Unlock uses to open RAR and 7z archives. LGPL, with a
+  restriction on its RAR code: that code may not be used to re-create RAR's own
+  compression method.
+
+Each is a separate program under its own licence; the app runs it and stays MIT.
 
 There are three ways to get one, all on the Add-Ons page:
 
@@ -165,8 +231,11 @@ There are three ways to get one, all on the Add-Ons page:
 - **Import from a file.** For computers that are offline: fetch the same file
   elsewhere and pick it. If it is the expected file it counts as verified; if it
   is anything else the app asks before going on, and marks it as unverified.
-- **Use my own copy.** Point the app at an ffmpeg you already have (it also
-  notices one on your PATH). Nothing is copied; removing it only forgets it.
+- **Use my own copy.** Point the app at a copy you already have (it also notices
+  one on your PATH, ffmpeg in Homebrew's and MacPorts' folders on a Mac, and
+  7-Zip where its Windows installer puts it). Nothing is copied; removing it only
+  forgets it. Your copy is asked again what it can do each time the app starts,
+  since it may have been upgraded.
 
 How the download is kept honest:
 
@@ -183,13 +252,25 @@ How the download is kept honest:
   before anything is written.
 - **Tested before it is switched on.** Each program is run once and must answer as
   itself. Only then is the add-on put in place, in one step, so a failed or
-  cancelled install leaves things as they were.
+  cancelled install leaves things as they were. 7-Zip must also be version 25.01
+  or newer, since older ones could be made to write outside the folder they were
+  unpacking into, and must be a build that can unpack RAR, which some packaged
+  copies cannot.
 - **The window cannot steer any of it.** It can only name an add-on. Addresses
   come from the catalogue, and files and programs from pickers you answer.
 
-Downloads are offered for Windows and Linux (x64 and arm64); so far only the
-Windows x64 one has been installed and run. On macOS, install ffmpeg yourself (for
-example `brew install ffmpeg`) and use your own copy.
+ffmpeg downloads are offered for Windows and Linux (x64 and arm64). On macOS,
+install ffmpeg yourself and use your own copy. `brew install ffmpeg-full` has
+everything the Video tool uses; the plain `brew install ffmpeg` has all of it but
+one, turning HDR video into standard-range H.264 (it is built without zimg). A
+Mac app started from the Finder does not see the shell's PATH, so the app looks
+in `/opt/homebrew/opt/ffmpeg-full/bin`, `/opt/homebrew/bin`, their `/usr/local`
+twins and MacPorts' `/opt/local/bin` itself, and opens the "Use my own copy"
+picker there.
+7-Zip downloads are offered for Windows, Linux and macOS, and hold the 7-Zip
+project's own builds. So far only the Windows x64 downloads have been installed
+and run. For a 7-Zip of your own, take the build from 7-zip.org: the one Homebrew
+installs is built without the RAR decoder and is not accepted.
 
 ## Run it from source
 
@@ -239,22 +320,28 @@ never reads or changes your own settings.
 
 The add-on tests point the app at a small web server on your own machine in place
 of the mirror, which the app accepts only when run from source. The ones that
-install the real ffmpeg need the mirror file and are skipped without it; run
+use the real ffmpeg or the real 7-Zip (every test of Unlock on 7z and RAR is one
+of them, and every test that really converts a video) need the mirror files and
+are skipped without them; run
 `node scripts/build-addon-mirror.mjs --target=win-x64` (or your platform) once to
-get it.
+get them. Add `--addon=7zip` to fetch only 7-Zip, which is about a megabyte.
 
 ### Publishing the add-on files
 
 The app downloads add-ons from this repository's own releases, so that the address
 and the bytes behind it never change.
 
-1. Edit `scripts/addon-sources.json`: the upstream build of each platform and its
-   SHA-256, the version, and a new `release` tag.
-2. Run `node scripts/build-addon-mirror.mjs`. It downloads each upstream build,
-   checks it, keeps only what the app runs plus the licence and a note of where
-   the source code is, writes the result to `release-addons/<release>/`, and
-   records each file's size and SHA-256 in `src/main/addons/catalog.json`. The
-   same inputs always give the same bytes.
+1. Edit `scripts/addon-sources.json`: for the add-on in question, the upstream
+   build of each platform and its SHA-256, the version, and a new `release` tag.
+   Each add-on has a release of its own.
+2. Run `node scripts/build-addon-mirror.mjs` (with `--addon=<id>` for just one).
+   It downloads each upstream build, checks it, keeps only what the app runs plus
+   the licence and a note of where the source code is, writes the result to
+   `release-addons/<release>/`, and records each file's size and SHA-256 in
+   `src/main/addons/catalog.json`. The same inputs always give the same bytes.
+   7-Zip's Windows builds are installers that only 7-Zip can open: on Windows the
+   script fetches the project's small `7zr.exe` for that, itself pinned by hash;
+   elsewhere it uses the `7zz` on your PATH, or the one `SEVEN_ZIP` names.
 3. Create a release with exactly that tag and attach the `.zip` files as they are
    (`RELEASE-NOTES.md` in the same folder is its description):
    `gh release create <release> release-addons/<release>/*.zip --notes-file release-addons/<release>/RELEASE-NOTES.md`
@@ -264,9 +351,9 @@ and the bytes behind it never change.
    (it is skipped unless asked for, because it goes online).
 5. Commit `catalog.json` and `addon-sources.json`, and release the app.
 
-ffmpeg is GPL software. Whoever publishes these files is redistributing it, and has
-to keep the licence text and the pointer to the source code that the script puts
-in each archive and in the release notes.
+ffmpeg is GPL software and 7-Zip is LGPL. Whoever publishes these files is
+redistributing them, and has to keep the licence text and the pointer to the
+source code that the script puts in each archive and in the release notes.
 
 **Windows note:** if every test file fails with "Vitest failed to find the
 runner", your shell's working directory has a lower-case drive letter (`c:\…`).
@@ -306,18 +393,19 @@ A tool is three files; the queue, IPC and worker pool do not change.
    `ToolWorkspace`.
 
 `images` (per-file) and `images-to-pdf` (aggregate) are the simplest worked
-examples. `unlock` shows a tool that takes session passwords (`usesSecrets`) and
-drives a bundled command-line engine; `pdf-compress` shows one whose main button
-re-tries rows after a setting changes (`RunPlan` in the renderer).
+examples. `unlock` shows a tool that takes session passwords (`usesSecrets`),
+drives a bundled command-line engine, and uses an add-on when one is installed
+(`usesAddons`); `pdf-compress` shows one whose main button re-tries rows after a
+setting changes (`RunPlan` in the renderer); `video` shows one that runs a single
+file at a time (`maxConcurrent`), since each of its tasks already uses every core.
 
 ## Roadmap
 
 - **PDF Compress** — optional use of a Ghostscript you already have installed,
   for PDFs the built-in picture pass cannot shrink.
-- **Unlock** — 7z and RAR archives, through an optional add-on.
-- **Add-ons** — a download for macOS; 7-Zip, for RAR and 7z.
-- **Video and Audio** — compression presets, resolution caps, conversion, trim,
-  loudness normalisation.
+- **Add-ons** — an ffmpeg download for macOS.
+- **Audio** — trim, conversion, bitrate, loudness normalisation.
+- **Video** — encoding on the graphics card, a different cut for each file.
 - **Installers** — signed builds for Windows, macOS and Linux.
 
 ## Licence
@@ -338,6 +426,11 @@ compiled into the app: the project's own release for each platform is shipped
 unmodified as a separate program, together with the libraries that release
 carries, some of which have their own licences (LGPL among them on Linux).
 Nothing under the AGPL (Ghostscript, MuPDF) is bundled.
+
+The add-ons are never part of the app: [ffmpeg](https://ffmpeg.org) (GPL-3.0-or-later)
+and [7-Zip](https://www.7-zip.org) (LGPL-2.1-or-later, with a restriction on its
+RAR code) are fetched, imported or pointed to by whoever uses the app, and run as
+separate programs.
 
 HEIC photos are HEVC-coded, and HEVC is covered by patents in some countries. sharp
 leaves it out for that reason; this app reads it through libheif-js. If you

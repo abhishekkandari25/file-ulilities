@@ -1,3 +1,4 @@
+import type { AddonPrograms } from './addons';
 import type { ResultCode } from './jobs';
 import type { ToolId } from './tools/types';
 
@@ -12,6 +13,12 @@ interface TaskBase {
    * never be logged or written to disk.
    */
   secrets?: string[];
+  /**
+   * Where the add-ons this tool uses are, present only for tools that use
+   * any. Looked up when the task starts, so an add-on installed mid-batch
+   * serves the files that follow.
+   */
+  addons?: AddonPrograms;
 }
 
 /** One input, one output. */

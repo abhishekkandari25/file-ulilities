@@ -57,6 +57,20 @@ test('downloads the pinned ffmpeg from GitHub, checks it and switches it on', as
   await page.screenshot({ path: test.info().outputPath('addons-live-installed.png') });
 });
 
+test('downloads the pinned 7-Zip the same way', async () => {
+  test.setTimeout(5 * 60_000);
+  const card = page.getByTestId('addon-7zip');
+  await expect(card).toContainText('from github.com');
+
+  await card.getByRole('button', { name: /Download and install/ }).click();
+  await expect(card.getByTestId('addon-status')).toHaveText('Installed', {
+    timeout: 4 * 60_000,
+  });
+  await expect(card).toContainText(
+    'Downloaded by this app. Its fingerprint matched the one this app expects.',
+  );
+});
+
 test('it talked to GitHub and its file servers over HTTPS, and to nobody else', async () => {
   const log = await app.evaluate(
     () =>

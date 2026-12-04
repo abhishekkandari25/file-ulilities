@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import type { AddonPrograms } from '@shared/addons';
 import { binFolderName } from '@shared/platform';
 import { binaryResolver } from '../../src/engine/binaries';
 import type { JobContext } from '../../src/engine/context';
@@ -22,7 +23,7 @@ export interface TestContext extends JobContext {
  * it: real bundled engines, real child processes, progress recorded.
  */
 export function testContext(
-  options: { signal?: AbortSignal; secrets?: string[] } = {},
+  options: { signal?: AbortSignal; secrets?: string[]; addons?: AddonPrograms } = {},
 ): TestContext {
   const signal = options.signal ?? new AbortController().signal;
   const values: number[] = [];
@@ -34,6 +35,7 @@ export function testContext(
     },
     secrets: options.secrets ?? [],
     binary: binaryResolver(TEST_BIN_DIR),
+    addon: (id) => options.addons?.[id] ?? null,
     exec: (file, args, execOptions) => exec(file, args, { ...execOptions, signal }),
   };
 }
