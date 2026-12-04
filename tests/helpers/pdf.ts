@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFHexString, PDFName, PDFString, StandardFonts } from '@cantoo/pdf-lib';
 import { binaryResolver } from '../../src/engine/binaries';
 import { TEST_BIN_DIR } from './context';
 
@@ -40,6 +40,61 @@ export async function makePdf(path: string, pages = 1, text = 'Unlock test'): Pr
     doc.addPage([300, 200]).drawText(`${text} — page ${i + 1}`, { x: 24, y: 100, size: 14, font });
   }
   await writeFile(path, await doc.save());
+}
+
+/**
+ * A PDF whose page n is `base + n` points wide, so that which page ended up
+ * where can be read back from the widths.
+ */
+export async function numberedPdf(path: string, pages: number, base = 200): Promise<void> {
+  const doc = await PDFDocument.create();
+  for (let n = 1; n <= pages; n += 1) doc.addPage([base + n, 300]);
+  await writeFile(path, await doc.save());
+}
+
+/** The page numbers of a `numberedPdf` (or a copy of one), in their order in the file. */
+export async function numbersOf(path: string, base = 200): Promise<number[]> {
+  const { readFile } = await import('node:fs/promises');
+  const doc = await PDFDocument.load(await readFile(path));
+  return doc.getPages().map((page) => Math.round(page.getWidth()) - base);
+}
+
+/** How far each page is turned, in degrees. */
+export async function turnsOf(path: string): Promise<number[]> {
+  const { readFile } = await import('node:fs/promises');
+  const doc = await PDFDocument.load(await readFile(path));
+  return doc.getPages().map((page) => page.getRotation().angle);
+}
+
+/** A PDF whose form holds a filled-in signature field (it need not validate). */
+export async function signedPdf(path: string, signed: boolean): Promise<void> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([300, 200]);
+  const { context } = doc;
+  const field = context.obj({
+    FT: 'Sig',
+    T: PDFString.of('Signature1'),
+    Type: 'Annot',
+    Subtype: 'Widget',
+    Rect: [20, 20, 180, 60],
+    P: page.ref,
+  });
+  if (signed) {
+    field.set(
+      PDFName.of('V'),
+      context.obj({
+        Type: 'Sig',
+        Filter: 'Adobe.PPKLite',
+        SubFilter: 'adbe.pkcs7.detached',
+        ByteRange: [0, 100, 200, 300],
+        Contents: PDFHexString.of('00'.repeat(64)),
+      }),
+    );
+  }
+  const fieldRef = context.register(field);
+  page.node.set(PDFName.of('Annots'), context.obj([fieldRef]));
+  doc.catalog.set(PDFName.of('AcroForm'), context.obj({ Fields: [fieldRef], SigFlags: 3 }));
+  await writeFile(path, await doc.save({ useObjectStreams: false }));
 }
 
 export interface Protection {

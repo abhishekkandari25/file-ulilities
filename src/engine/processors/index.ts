@@ -4,6 +4,8 @@ import type { JobContext, Processor } from '../context';
 import { processImage } from './images/pipeline';
 import { imagesToPdf } from './images/to-pdf';
 import { compressPdfFile } from './pdf-compress';
+import { mergePdfs } from './pdf-pages/merge';
+import { processPdfPages } from './pdf-pages/pages';
 import { unlockFile } from './unlock';
 import { processVideo } from './video';
 
@@ -29,5 +31,7 @@ export const processors: Record<ToolId, Processor> = {
     task.kind === 'aggregate' ? imagesToPdf(task, ctx) : WRONG_KIND,
   unlock: perFile(unlockFile),
   'pdf-compress': perFile(compressPdfFile),
+  'pdf-merge': async (task, ctx) => (task.kind === 'aggregate' ? mergePdfs(task, ctx) : WRONG_KIND),
+  'pdf-pages': perFile(processPdfPages),
   video: perFile(processVideo),
 };

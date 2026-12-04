@@ -22,6 +22,9 @@ export type ResultCode =
   | 'password-protected'
   | 'restricted'
   | 'signed'
+  // PDF Pages
+  /** The pages asked for leave nothing to do with this file. */
+  | 'page-selection'
   // Video
   /** The cut starts after the end of the file. */
   | 'too-short'

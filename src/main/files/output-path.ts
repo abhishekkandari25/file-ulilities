@@ -9,6 +9,8 @@ export interface PlanInput {
   ext: string;
   /** Overrides the input's file name stem (aggregate outputs). */
   baseName?: string;
+  /** The output is a folder of files rather than one file. */
+  folder?: boolean;
   rules: OutputRules;
   platform: NodeJS.Platform;
   /** Does this path exist on disk? */
@@ -94,11 +96,19 @@ export function planOutputPath(input: PlanInput): PlanResult {
 
   if (!input.exists(first)) return { ok: true, path: first };
 
-  switch (rules.collision) {
+  // A folder is never replaced: whatever is in it may not be the app's.
+  const collision = input.folder && rules.collision === 'overwrite' ? 'number' : rules.collision;
+  switch (collision) {
     case 'overwrite':
       return { ok: true, path: first };
     case 'skip':
-      return { ok: false, code: 'output-exists', detail: 'An output file already exists.' };
+      return {
+        ok: false,
+        code: 'output-exists',
+        detail: input.folder
+          ? 'An output folder already exists.'
+          : 'An output file already exists.',
+      };
     case 'number':
       return firstNumbered();
   }

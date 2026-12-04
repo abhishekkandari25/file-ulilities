@@ -88,6 +88,32 @@ describe('planOutputPath', () => {
     });
   });
 
+  describe('a folder of files as the output', () => {
+    const folder = { inputPath: 'C:\\docs\\report.pdf', ext: '', folder: true };
+    const existing = ['C:\\docs\\output\\report'];
+
+    it('is named like a file, without an extension', () => {
+      expect(plan(folder)).toEqual({ ok: true, path: 'C:\\docs\\output\\report' });
+    });
+
+    it('is never replaced, even when files are: one already there gets a number', () => {
+      for (const collision of ['overwrite', 'number'] as const) {
+        expect(plan({ ...folder, rules: { collision } }, { existing })).toEqual({
+          ok: true,
+          path: 'C:\\docs\\output\\report (1)',
+        });
+      }
+    });
+
+    it('is skipped when asked to, saying it is a folder', () => {
+      expect(plan({ ...folder, rules: { collision: 'skip' } }, { existing })).toEqual({
+        ok: false,
+        code: 'output-exists',
+        detail: 'An output folder already exists.',
+      });
+    });
+  });
+
   describe('never targets an original', () => {
     const world = { inputs: ['C:\\photos\\a.jpg'], existing: ['C:\\photos\\a.jpg'] };
 

@@ -6,7 +6,7 @@ import { AddOnsPage } from './pages/AddOnsPage';
 import { PlannedPage } from './pages/PlannedPage';
 import { useSettingsStore } from './store/settings';
 import { ImagesPage } from './tools/images/ImagesPage';
-import { PdfCompressPage } from './tools/pdf-compress/PdfCompressPage';
+import { PdfPage } from './tools/pdf/PdfPage';
 import { UnlockPage } from './tools/unlock/UnlockPage';
 import { VideoPage } from './tools/video/VideoPage';
 
@@ -16,8 +16,8 @@ function Page({ page, onSelect }: { page: PageId; onSelect(page: PageId): void }
       return <ImagesPage />;
     case 'unlock':
       return <UnlockPage />;
-    case 'pdf-compress':
-      return <PdfCompressPage />;
+    case 'pdf':
+      return <PdfPage />;
     case 'video':
       return <VideoPage onOpenAddOns={() => onSelect('add-ons')} />;
     case 'add-ons':

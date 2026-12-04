@@ -1,16 +1,16 @@
 import type { ToolId } from '@shared/tools';
 import {
   AudioLines,
+  FileText,
   Images,
   LockKeyholeOpen,
   Puzzle,
   ShieldCheck,
-  Shrink,
   Video,
   type LucideIcon,
 } from 'lucide-react';
 
-export type PageId = 'images' | 'unlock' | 'pdf-compress' | 'video' | 'audio' | 'add-ons' | 'about';
+export type PageId = 'images' | 'unlock' | 'pdf' | 'video' | 'audio' | 'add-ons' | 'about';
 
 export interface NavItem {
   id: PageId;
@@ -25,7 +25,12 @@ export interface NavItem {
 export const TOOL_NAV: readonly NavItem[] = [
   { id: 'images', label: 'Images', icon: Images, tools: ['images', 'images-to-pdf'] },
   { id: 'unlock', label: 'Unlock', icon: LockKeyholeOpen, tools: ['unlock'] },
-  { id: 'pdf-compress', label: 'PDF Compress', icon: Shrink, tools: ['pdf-compress'] },
+  {
+    id: 'pdf',
+    label: 'PDF',
+    icon: FileText,
+    tools: ['pdf-compress', 'pdf-merge', 'pdf-pages'],
+  },
   { id: 'video', label: 'Video', icon: Video, tools: ['video'] },
   { id: 'audio', label: 'Audio', icon: AudioLines, planned: true },
 ];

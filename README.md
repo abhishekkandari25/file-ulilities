@@ -1,14 +1,14 @@
 # File Utilities
 
 A desktop app for bulk file jobs — compress, resize and convert images, combine
-them into a PDF, remove a password you know from documents, shrink PDFs,
-compress, convert, crop and cut videos — that does all of its work on your own
-computer. No uploads, no telemetry, no account.
+them into a PDF, remove a password you know from documents, shrink, merge and
+split PDFs, compress, convert, crop and cut videos — that does all of its work on
+your own computer. No uploads, no telemetry, no account.
 
 Built with Electron, React, TypeScript and Tailwind CSS. MIT licensed.
 
-> **Status: early.** Images, Unlock, PDF Compress, Video and the Add-On Manager
-> work today. Audio is planned and appears in the app as "Soon". There are no
+> **Status: early.** Images, Unlock, PDF (compress, merge, pages), Video and the
+> Add-On Manager work today. Audio is planned and appears in the app as "Soon". There are no
 > installers yet; run it from source.
 
 ## What works today
@@ -104,7 +104,7 @@ refuse changes, and the copy simply leaves the note out.
   any file, never passed on a command line, and are gone when you close the app.
   An end-to-end test searches the app's whole profile folder for them.
 
-**PDF Compress**
+**PDF → Compress**
 
 | Level          | What it does                                                      |
 | -------------- | ----------------------------------------------------------------- |
@@ -121,6 +121,36 @@ refuse changes, and the copy simply leaves the note out.
 - Digitally signed PDFs are left out unless you tick a box for that run, because
   any rewrite invalidates the signature. Password-protected PDFs are left out
   with a pointer to Unlock.
+
+**PDF → Merge**
+
+- Every page of every PDF in the list, in the list's order, as one new PDF.
+  Drag rows, use their arrows or sort the list to change the order; the file
+  name is yours to choose.
+- Each file is checked before anything is written: a PDF with a password, a
+  restricted one (its limits would not carry over to the merged file) or a
+  damaged one is named on its own row and nothing is saved. Pressing Merge again
+  leaves that file out, and the bar says so.
+
+**PDF → Pages**
+
+| Action     | What each PDF becomes                                                        |
+| ---------- | ---------------------------------------------------------------------------- |
+| **Keep**   | a copy with only the pages typed, in the order typed                         |
+| **Remove** | a copy with every page but those                                             |
+| **Rotate** | a copy with those pages turned right, left or upside down                    |
+| **Split**  | a folder of PDFs: every N pages, or one for each range typed (`a-01-03.pdf`) |
+
+- Pages are typed like `1-3, 5, 8-last`; `odd`, `even`, `all`, open ranges
+  (`8-`, `-3`) and backwards ranges (`last-1`, for reversing) work too. Each file
+  is read against its own length, so one list works for PDFs of any size: a page
+  a file does not have is noted on its row, and a file left with nothing to do
+  is left alone and tried again once the settings change.
+- A copy keeps a restricted PDF's limits. Splitting one would lose them, so a
+  restricted PDF is not split. Signatures do not survive any change, and a
+  signed file's row says so.
+- A split never replaces an existing folder: a second split of the same file
+  goes to a numbered folder beside the first.
 
 **Video** (with the [ffmpeg add-on](#add-ons))
 
@@ -397,7 +427,9 @@ examples. `unlock` shows a tool that takes session passwords (`usesSecrets`),
 drives a bundled command-line engine, and uses an add-on when one is installed
 (`usesAddons`); `pdf-compress` shows one whose main button re-tries rows after a
 setting changes (`RunPlan` in the renderer); `video` shows one that runs a single
-file at a time (`maxConcurrent`), since each of its tasks already uses every core.
+file at a time (`maxConcurrent`), since each of its tasks already uses every core;
+`pdf-pages` shows one whose output can be a folder of files (`outputKind`), which
+the processor writes as a `.partial` folder and renames into place.
 
 ## Roadmap
 
@@ -419,7 +451,7 @@ Third-party components keep their own licences, notably
 and libde265 compiled to WebAssembly), which reads HEIC. It ships as a separate,
 replaceable file rather than inside the app archive.
 
-Unlock and PDF Compress use [qpdf](https://qpdf.sourceforge.io) (Apache-2.0),
+Unlock and the PDF tools use [qpdf](https://qpdf.sourceforge.io) (Apache-2.0),
 [officecrypto-tool](https://github.com/zurmokeeper/officecrypto-tool) (MIT) and
 [zip.js](https://gildas-lormeau.github.io/zip.js/) (BSD-3-Clause). qpdf is not
 compiled into the app: the project's own release for each platform is shipped

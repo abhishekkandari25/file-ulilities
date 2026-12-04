@@ -22,7 +22,8 @@ const SCOPE = [
   'Limits that never needed a password are lifted as well: print and copy limits on PDFs, and edit protection in Word, Excel and PowerPoint files (a "password to modify", protected sheets, locked workbooks, restricted editing).',
   'Edit protection can only be removed from the current Office formats (.docx, .xlsx, .pptx), not from the older .doc, .xls and .ppt.',
   '7z and RAR archives need the 7-Zip add-on. They are unpacked and packed again without the password, so the copy holds the same files but is a new archive; a RAR comes back as a ZIP, because only WinRAR itself can write RAR.',
-  'PDF Compress changes only the pictures inside a PDF. Text, fonts and drawings are left as they are, and a signed PDF is left alone unless you say otherwise.',
+  'PDF → Compress changes only the pictures inside a PDF. Text, fonts and drawings are left as they are, and a signed PDF is left alone unless you say otherwise.',
+  'PDF → Merge and Pages work only on PDFs that open without a password. A PDF whose printing or copying is limited is not merged or split, because the new files would not keep those limits.',
 ];
 
 const THEMES: ReadonlyArray<{ value: Settings['theme']; label: string }> = [
@@ -40,7 +41,7 @@ const LINKS: ReadonlyArray<{ key: LinkKey; label: string }> = [
 const NOTICES = [
   'sharp and libvips (Apache-2.0 / LGPL-3.0-or-later) — image processing',
   'pdf-lib (MIT) — creating PDFs and re-encoding the pictures inside them',
-  'qpdf (Apache-2.0) — unlocking and re-packing PDFs; shipped as a separate program, with the libraries its own release includes',
+  'qpdf (Apache-2.0) — unlocking, re-packing, merging and splitting PDFs; shipped as a separate program, with the libraries its own release includes',
   'officecrypto-tool (MIT) — unlocking Word, Excel and PowerPoint files',
   'zip.js (BSD-3-Clause) — unlocking ZIP archives',
   'libheif and libde265 (LGPL-3.0) — reading HEIC/HEIF photos',

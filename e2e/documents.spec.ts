@@ -18,7 +18,7 @@ import officeCrypto from 'officecrypto-tool';
 import sharp from 'sharp';
 import { launchApp, projectRoot, qpdf } from './launch';
 
-// Unlock and PDF Compress, driven the way a person would: add files, type a
+// Unlock and the PDF tools, driven the way a person would: add files, type a
 // password or pick a level, press the main button, read what the rows say.
 
 sharp.cache(false);
@@ -33,6 +33,8 @@ let dir: string;
 let profile: string;
 let locked: string;
 let pdfs: string;
+let merge: string;
+let pages: string;
 const originals = new Map<string, string>();
 
 const sha = async (path: string): Promise<string> =>
@@ -120,6 +122,19 @@ async function protect(plain: string, out: string, user: string, restrict = fals
 const isEncrypted = async (path: string): Promise<boolean> =>
   (await qpdf('--is-encrypted', path)).code === 0;
 
+/** A PDF whose page n is `base + n` points wide, so pages can be told apart afterwards. */
+async function numberedPdf(path: string, pages: number, base = 200): Promise<void> {
+  const doc = await PDFDocument.create();
+  for (let n = 1; n <= pages; n += 1) doc.addPage([base + n, 300]);
+  await writeFile(path, await doc.save());
+}
+
+/** The page numbers of a `numberedPdf` (or a copy of one), in their order in the file. */
+async function numbersOf(path: string, base = 200): Promise<number[]> {
+  const doc = await PDFDocument.load(await readFile(path));
+  return doc.getPages().map((one) => Math.round(one.getWidth()) - base);
+}
+
 async function zipOf(text: string, password?: string): Promise<Uint8Array> {
   const writer = new ZipWriter(new Uint8ArrayWriter());
   await writer.add('notes.txt', new TextReader(text), { password });
@@ -174,6 +189,18 @@ test.beforeAll(async () => {
     join(pdfs, 'packed.pdf'),
   );
   if (packed.code !== 0) throw new Error('could not create packed.pdf');
+
+  // ── PDF Merge and Pages ── (page widths tell the pages apart: 1-3, 11-12, 21)
+  merge = join(dir, 'Merge');
+  await mkdir(merge);
+  await numberedPdf(join(merge, 'one.pdf'), 3);
+  await numberedPdf(join(merge, 'two.pdf'), 2, 210);
+  await numberedPdf(join(merge, 'three.pdf'), 1, 220);
+  await protect(plain, join(merge, 'locked.pdf'), FIRST);
+  pages = join(dir, 'Pages');
+  await mkdir(pages);
+  await numberedPdf(join(pages, 'ten.pdf'), 10);
+  await numberedPdf(join(pages, 'short.pdf'), 2);
 
   ({ app, page, profile } = await launchApp(dir));
   await expect(page.getByText('Drop images or folders here')).toBeVisible();
@@ -324,7 +351,12 @@ test('a protected sheet is unlocked without any password', async () => {
 });
 
 test('PDF Compress: three levels, and each file says what happened to it', async () => {
-  await nav('PDF Compress').click();
+  await nav('PDF').click();
+  // Compress is the tab the PDF page opens on.
+  await expect(page.getByRole('tab', { name: 'Compress' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await expect(page.getByText('Drop PDFs or folders here')).toBeVisible();
   await expect(page.getByRole('radio', { name: /Medium/ })).toBeChecked();
   await page.screenshot({ path: test.info().outputPath('pdf-1-empty.png') });
@@ -370,6 +402,104 @@ test('PDF Compress: a stronger level retries what did not shrink', async () => {
   await page.screenshot({ path: test.info().outputPath('pdf-3-aggressive.png') });
   expect(existsSync(join(pdfs, 'output', 'packed.pdf'))).toBe(false);
   await page.getByText('Medium', { exact: true }).click();
+});
+
+test('PDF Merge: the PDFs in the list become one, in its order', async () => {
+  await page.getByRole('tab', { name: 'Merge' }).click();
+  await expect(page.getByText('Drop PDFs or folders here')).toBeVisible();
+
+  // One file is not enough, and the bar says what is missing.
+  await page.evaluate((path) => window.api.queue.add('pdf-merge', [path]), join(merge, 'one.pdf'));
+  await expect(mainButton('Merge')).toBeDisabled();
+  await expect(page.locator('footer')).toContainText('Add at least one more PDF to merge.');
+
+  await page.evaluate(
+    (paths) => window.api.queue.add('pdf-merge', paths),
+    [join(merge, 'three.pdf'), join(merge, 'two.pdf')],
+  );
+  await expect(page.getByRole('columnheader', { name: 'Order' })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('pdf-4-merge-queued.png') });
+  await mainButton('Merge 3 PDFs').click();
+
+  await expect(pill('Merged')).toHaveCount(3);
+  await expect(page.locator('footer')).toContainText('merged.pdf');
+  await page.screenshot({ path: test.info().outputPath('pdf-5-merged.png') });
+  expect(await numbersOf(join(merge, 'output', 'merged.pdf'))).toEqual([1, 2, 3, 21, 11, 12]);
+});
+
+test('PDF Merge: a PDF with a password is named, and left out only once that is said', async () => {
+  await page.evaluate(
+    (path) => window.api.queue.add('pdf-merge', [path]),
+    join(merge, 'locked.pdf'),
+  );
+  await mainButton('Merge 4 PDFs').click();
+
+  // Nothing is written; the locked row says why and the others wait again.
+  await expect(pill('Locked')).toHaveCount(1);
+  await expect(page.locator('footer')).toContainText('Has a password. Unlock it first.');
+  await expect(mainButton('Merge 3 PDFs')).toBeEnabled();
+  expect((await readdir(join(merge, 'output'))).sort()).toEqual(['merged.pdf']);
+  await page.screenshot({ path: test.info().outputPath('pdf-6-merge-locked.png') });
+
+  await mainButton('Merge 3 PDFs').click();
+  await expect(pill('Merged')).toHaveCount(3);
+  await expect(nextStep()).toContainText('1 PDF has a password and will be left out.');
+  // The earlier result is kept; the new one is numbered beside it.
+  expect(await numbersOf(join(merge, 'output', 'merged (1).pdf'))).toEqual([1, 2, 3, 21, 11, 12]);
+});
+
+test('PDF Pages: a page list it cannot read is pointed out where it was typed', async () => {
+  await page.getByRole('tab', { name: 'Pages' }).click();
+  await page.evaluate(
+    (paths) => window.api.queue.add('pdf-pages', paths),
+    [join(pages, 'ten.pdf'), join(pages, 'short.pdf')],
+  );
+  await page.getByRole('tab', { name: 'Remove' }).click();
+  await expect(mainButton('Remove pages in 2 files')).toBeDisabled();
+
+  const field = page.getByRole('textbox', { name: 'Pages', exact: true });
+  await field.fill('9 to 10');
+  await field.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText(
+    '“9 to 10” is not a page or a range. Type pages like 1-3, 5, 8-last.',
+  );
+  // What was typed stays, to be corrected rather than typed again.
+  await expect(field).toHaveValue('9 to 10');
+  await expect(mainButton('Remove pages in 2 files')).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath('pdf-7-pages-typo.png') });
+});
+
+test('PDF Pages: removes pages, and leaves alone a file it has nothing to do with', async () => {
+  const field = page.getByRole('textbox', { name: 'Pages', exact: true });
+  await field.fill('9-10');
+  await field.press('Enter');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await mainButton('Remove pages in 2 files').click();
+
+  await expect(page.getByText('Removed 2 of 10 pages.')).toBeVisible();
+  await expect(pill('Check pages')).toHaveCount(1);
+  await expect(page.getByText('It has only 2 pages.')).toBeVisible();
+  await expect(nextStep()).toContainText('1 file was left as it was');
+  await page.screenshot({ path: test.info().outputPath('pdf-8-pages-removed.png') });
+  expect(await numbersOf(join(pages, 'output', 'ten.pdf'))).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(existsSync(join(pages, 'output', 'short.pdf'))).toBe(false);
+});
+
+test('PDF Pages: new settings try the left-out file again; a split makes a folder', async () => {
+  await page.getByRole('tab', { name: 'Split' }).click();
+  // Every page on its own needs no page list.
+  await expect(page.getByRole('textbox', { name: 'Pages', exact: true })).toHaveCount(0);
+  await expect(nextStep()).toContainText(
+    '1 file left out earlier will be tried again with these settings.',
+  );
+  await mainButton('Split 1 file').click();
+
+  await expect(page.getByText('Split into 2 files.')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('pdf-9-pages-split.png') });
+  const folder = join(pages, 'output', 'short');
+  expect((await readdir(folder)).sort()).toEqual(['short-1.pdf', 'short-2.pdf']);
+  expect(await numbersOf(join(folder, 'short-2.pdf'))).toEqual([2]);
+  await page.getByRole('tab', { name: 'Keep' }).click();
 });
 
 test('passwords were never written to disk', async () => {

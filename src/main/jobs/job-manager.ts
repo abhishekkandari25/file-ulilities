@@ -447,6 +447,7 @@ export class JobManager {
       inputPath: job.inputPath,
       relDir: job.relDir,
       ext: tool.outputExt(p.extname(job.inputPath), st.options),
+      folder: tool.outputKind?.(st.options) === 'folder',
       rules: st.rules,
       platform: this.deps.platform,
       exists: this.deps.exists,

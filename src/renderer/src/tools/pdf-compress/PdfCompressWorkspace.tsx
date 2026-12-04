@@ -6,7 +6,6 @@ import {
   pdfCompressManifest,
   type PdfCompressLevel,
 } from '@shared/tools/pdf-compress';
-import { PageHeader } from '../../app/PageHeader';
 import { plural, type BatchSituation, type NextStep, type RunPlan } from '../../components/batch';
 import { ToolWorkspace } from '../../components/ToolWorkspace';
 import { Checkbox, cx } from '../../components/ui';
@@ -144,7 +143,8 @@ function LevelCards({
 const startLabel = ({ startable }: BatchSituation): string =>
   startable === 0 ? 'Compress' : `Compress ${plural(startable, 'file')}`;
 
-export function PdfCompressPage() {
+/** The Compress tab of the PDF page. */
+export function PdfCompressWorkspace() {
   const [stored, setStored] = useToolOptions(pdfCompressManifest);
   const includeSigned = useSignedSwitch((state) => state.on);
   const setIncludeSigned = useSignedSwitch((state) => state.set);
@@ -230,38 +230,32 @@ export function PdfCompressPage() {
   };
 
   return (
-    <>
-      <PageHeader
-        title="PDF Compress"
-        subtitle="Makes smaller copies of PDFs. A copy that would not be smaller is never saved."
-      />
-      <ToolWorkspace
-        tool={pdfCompressManifest}
-        options={options}
-        optionsPanel={
-          <div className="flex flex-col gap-2">
-            <LevelCards
-              value={level}
-              onChange={(next) => setStored({ level: next, includeSigned: false })}
-            />
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-              <p className="text-[12px] text-faint">
-                Scans and PDFs full of photos shrink the most. Only pictures are changed; typed text
-                stays exactly as it is.
-              </p>
-              {offered && (
-                <Checkbox checked={includeSigned} onChange={setIncludeSigned}>
-                  Include signed PDFs (the signature will not be valid in the copy)
-                </Checkbox>
-              )}
-            </div>
+    <ToolWorkspace
+      tool={pdfCompressManifest}
+      options={options}
+      optionsPanel={
+        <div className="flex flex-col gap-2">
+          <LevelCards
+            value={level}
+            onChange={(next) => setStored({ level: next, includeSigned: false })}
+          />
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+            <p className="text-[12px] text-faint">
+              Scans and PDFs full of photos shrink the most. Only pictures are changed; typed text
+              stays exactly as it is.
+            </p>
+            {offered && (
+              <Checkbox checked={includeSigned} onChange={setIncludeSigned}>
+                Include signed PDFs (the signature will not be valid in the copy)
+              </Checkbox>
+            )}
           </div>
-        }
-        startLabel={startLabel}
-        dropHint="PDFs or folders"
-        plan={plan}
-        nextStep={nextStep}
-      />
-    </>
+        </div>
+      }
+      startLabel={startLabel}
+      dropHint="PDFs or folders"
+      plan={plan}
+      nextStep={nextStep}
+    />
   );
 }

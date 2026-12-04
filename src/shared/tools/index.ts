@@ -1,6 +1,8 @@
 import { imagesManifest } from './images';
 import { imagesToPdfManifest } from './images-to-pdf';
 import { pdfCompressManifest } from './pdf-compress';
+import { pdfMergeManifest } from './pdf-merge';
+import { pdfPagesManifest } from './pdf-pages';
 import { TOOL_IDS, type ToolId, type ToolManifest } from './types';
 import { unlockManifest } from './unlock';
 import { videoManifest } from './video';
@@ -13,6 +15,8 @@ export const TOOLS: Record<ToolId, AnyToolManifest> = {
   'images-to-pdf': imagesToPdfManifest,
   unlock: unlockManifest,
   'pdf-compress': pdfCompressManifest,
+  'pdf-merge': pdfMergeManifest,
+  'pdf-pages': pdfPagesManifest,
   video: videoManifest,
 };
 

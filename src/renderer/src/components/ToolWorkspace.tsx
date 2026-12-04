@@ -44,6 +44,8 @@ interface ToolWorkspaceProps {
   nextStep?(situation: BatchSituation): NextStep | null;
   /** False where the size of the output is beside the point (an unlocked copy). */
   showSizes?: boolean;
+  /** Heading of an aggregate list's position column; "Page" by default. */
+  orderLabel?: string;
 }
 
 interface Notice {
@@ -94,6 +96,7 @@ export function ToolWorkspace({
   plan,
   nextStep,
   showSizes = true,
+  orderLabel,
 }: ToolWorkspaceProps) {
   const count = useQueueStore((state) => state.tools[tool.id].order.length);
   const phase = useQueueStore((state) => state.tools[tool.id].batch.phase);
@@ -248,7 +251,12 @@ export function ToolWorkspace({
           </div>
         </div>
       ) : (
-        <QueueTable toolId={tool.id} mode={tool.mode} showSizes={showSizes} />
+        <QueueTable
+          toolId={tool.id}
+          mode={tool.mode}
+          showSizes={showSizes}
+          orderLabel={orderLabel}
+        />
       )}
 
       <BatchBar

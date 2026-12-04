@@ -80,7 +80,7 @@ test.afterAll(async () => {
 });
 
 test('shows the workspace', async () => {
-  for (const label of ['Images', 'Unlock', 'PDF Compress', 'Video', 'Audio', 'Add-Ons']) {
+  for (const label of ['Images', 'Unlock', 'PDF', 'Video', 'Audio', 'Add-Ons']) {
     await expect(page.getByRole('navigation').getByRole('button', { name: label })).toBeVisible();
   }
   await expect(page.getByRole('button', { name: 'Start' })).toBeDisabled();

@@ -2,13 +2,13 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PDFDocument, PDFHexString, PDFName, PDFString, StandardFonts } from '@cantoo/pdf-lib';
+import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Outcome, SingleTask } from '@shared/engine-protocol';
 import type { PdfCompressLevel } from '@shared/tools/pdf-compress';
 import { runTask } from '../src/engine/run-task';
 import { testContext } from './helpers/context';
-import { isEncrypted, pageCount, protectPdf, qpdf } from './helpers/pdf';
+import { isEncrypted, pageCount, protectPdf, qpdf, signedPdf } from './helpers/pdf';
 
 // The real PDF Compress processor driving the real bundled qpdf.
 
@@ -28,37 +28,6 @@ async function textPdf(path: string, pages: number): Promise<void> {
       page.drawText(`${p}.${l} ${LINE}`.slice(0, 92), { x: 40, y: 800 - l * 15, size: 9, font });
     }
   }
-  await writeFile(path, await doc.save({ useObjectStreams: false }));
-}
-
-/** A PDF whose form holds a filled-in signature field (it need not validate). */
-async function signedPdf(path: string, signed: boolean): Promise<void> {
-  const doc = await PDFDocument.create();
-  const page = doc.addPage([300, 200]);
-  const { context } = doc;
-  const field = context.obj({
-    FT: 'Sig',
-    T: PDFString.of('Signature1'),
-    Type: 'Annot',
-    Subtype: 'Widget',
-    Rect: [20, 20, 180, 60],
-    P: page.ref,
-  });
-  if (signed) {
-    field.set(
-      PDFName.of('V'),
-      context.obj({
-        Type: 'Sig',
-        Filter: 'Adobe.PPKLite',
-        SubFilter: 'adbe.pkcs7.detached',
-        ByteRange: [0, 100, 200, 300],
-        Contents: PDFHexString.of('00'.repeat(64)),
-      }),
-    );
-  }
-  const fieldRef = context.register(field);
-  page.node.set(PDFName.of('Annots'), context.obj([fieldRef]));
-  doc.catalog.set(PDFName.of('AcroForm'), context.obj({ Fields: [fieldRef], SigFlags: 3 }));
   await writeFile(path, await doc.save({ useObjectStreams: false }));
 }
 

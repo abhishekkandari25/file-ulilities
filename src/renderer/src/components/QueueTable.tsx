@@ -215,11 +215,14 @@ export function QueueTable({
   toolId,
   mode,
   showSizes = true,
+  orderLabel = 'Page',
 }: {
   toolId: ToolId;
   mode: Mode;
   /** Whether a per-file tool's output size is worth its own columns. */
   showSizes?: boolean;
+  /** What a row's place in an aggregate list stands for in the output. */
+  orderLabel?: string;
 }) {
   const layout: Layout = mode === 'aggregate' ? 'pages' : showSizes ? 'sizes' : 'plain';
   const order = useQueueStore((state) => state.tools[toolId].order);
@@ -284,13 +287,13 @@ export function QueueTable({
         className="grid shrink-0 items-center gap-x-3 border-b border-line bg-sunken/50 px-4 py-1.5 text-[11.5px] font-medium uppercase tracking-wide text-muted"
         style={{ gridTemplateColumns: COLUMNS[layout] }}
       >
-        {HEADERS[layout].map((header) => (
+        {HEADERS[layout].map((header, column) => (
           <div
             key={header.label}
             role="columnheader"
             className={header.align === 'right' ? 'text-right' : undefined}
           >
-            {header.label}
+            {layout === 'pages' && column === 0 ? orderLabel : header.label}
           </div>
         ))}
       </div>

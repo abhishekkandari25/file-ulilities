@@ -2,7 +2,15 @@ import type { z } from 'zod';
 import type { AddonId } from '../addons';
 
 /** Every tool that has a processor. Add an id here when a new tool is registered. */
-export const TOOL_IDS = ['images', 'images-to-pdf', 'unlock', 'pdf-compress', 'video'] as const;
+export const TOOL_IDS = [
+  'images',
+  'images-to-pdf',
+  'unlock',
+  'pdf-compress',
+  'pdf-merge',
+  'pdf-pages',
+  'video',
+] as const;
 export type ToolId = (typeof TOOL_IDS)[number];
 
 export interface Preset<O> {
@@ -29,6 +37,11 @@ export interface ToolManifest<O> {
   presets: readonly Preset<O>[];
   /** Extension (with dot) of the file written for an input with `inputExt`. */
   outputExt(inputExt: string, options: O): string;
+  /**
+   * `folder`: each input becomes a folder of files (a PDF split into parts),
+   * named like a file would be, with `outputExt` returning ''. Unset: a file.
+   */
+  outputKind?(options: O): 'file' | 'folder';
   /** Aggregate tools only: name of the single output file, without extension. */
   outputBaseName?(options: O): string;
   /**
