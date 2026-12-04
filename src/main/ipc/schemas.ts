@@ -6,6 +6,7 @@ import { OutputRulesSchema } from '@shared/output-rules';
 import { MAX_SECRET_LENGTH, MAX_SECRETS } from '@shared/secrets';
 import { SettingsPatchSchema } from '@shared/settings';
 import { TOOL_IDS } from '@shared/tools';
+import { WatermarkOptionsSchema } from '@shared/tools/watermark';
 
 const toolId = z.enum(TOOL_IDS);
 const id = z.string().min(1).max(64);
@@ -23,6 +24,7 @@ export const Args = {
   job: z.tuple([toolId, id]),
   secretsSet: z.tuple([toolId, z.array(z.string().max(MAX_SECRET_LENGTH)).max(MAX_SECRETS)]),
   settingsSet: z.tuple([SettingsPatchSchema]),
+  watermarkPreview: z.tuple([WatermarkOptionsSchema]),
   addon: z.tuple([z.enum(ADDON_IDS)]),
   openLink: z.tuple([z.enum(LINK_KEYS)]),
 } as const;

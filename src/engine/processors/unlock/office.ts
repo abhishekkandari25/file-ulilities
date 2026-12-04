@@ -13,7 +13,7 @@ import type { UnlockResult } from './types';
  * second. A file they open is one the apps open for anyone, so it counts as
  * needing no password.
  */
-const BUILT_IN = ['VelvetSweatshop', '/01Hannes Ruescher/01'];
+export const BUILT_IN = ['VelvetSweatshop', '/01Hannes Ruescher/01'];
 
 const DAMAGED = 'This file is damaged, or is not really an Office document.';
 const OTHER_PROTECTION = 'Protected in a way that cannot be removed here.';

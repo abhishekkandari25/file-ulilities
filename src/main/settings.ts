@@ -11,6 +11,7 @@ import {
 export class SettingsStore {
   private data: Settings = DEFAULT_SETTINGS;
   private writing: Promise<void> = Promise.resolve();
+  private unwritten = 0;
 
   constructor(private readonly file: string) {}
 
@@ -30,6 +31,16 @@ export class SettingsStore {
     return this.data;
   }
 
+  /** True while a change is not in the file yet. */
+  get saving(): boolean {
+    return this.unwritten > 0;
+  }
+
+  /** Settles once every change made so far is in the file (or failed to be). */
+  whenSaved(): Promise<void> {
+    return this.writing;
+  }
+
   async update(patch: SettingsPatch): Promise<Settings> {
     this.data = {
       ...this.data,
@@ -37,7 +48,13 @@ export class SettingsStore {
       toolOptions: { ...this.data.toolOptions, ...patch.toolOptions },
     };
     const snapshot = JSON.stringify(this.data, null, 2);
-    this.writing = this.writing.then(() => this.persist(snapshot)).catch(() => undefined);
+    this.unwritten += 1;
+    this.writing = this.writing
+      .then(() => this.persist(snapshot))
+      .catch(() => undefined)
+      .finally(() => {
+        this.unwritten -= 1;
+      });
     await this.writing;
     return this.data;
   }

@@ -4,6 +4,7 @@ import {
   ipcMain,
   shell,
   type BrowserWindow,
+  type IpcMainEvent,
   type IpcMainInvokeEvent,
   type OpenDialogOptions,
 } from 'electron';
@@ -14,6 +15,7 @@ import { CH, type LinkKey } from '@shared/channels';
 import type { AddResult } from '@shared/jobs';
 import type { Settings } from '@shared/settings';
 import { getTool, type ToolId } from '@shared/tools';
+import { watermarkPreview } from '../../engine/processors/watermark/preview';
 import { ADDONS, CATALOG, fileNameOf } from '../addons/definitions';
 import type { AddonManager } from '../addons/manager';
 import type { JobManager } from '../jobs/job-manager';
@@ -51,7 +53,7 @@ const LINKS: Record<LinkKey, string> = {
 const BACKED_OUT: AddonResult = { ok: false, cancelled: true };
 
 export function registerIpc(ctx: IpcContext): void {
-  const assertTrusted = (event: IpcMainInvokeEvent): void => {
+  const assertTrusted = (event: IpcMainInvokeEvent | IpcMainEvent): void => {
     const win = ctx.getWindow();
     const frame = event.senderFrame;
     const trusted =
@@ -220,6 +222,26 @@ export function registerIpc(ctx: IpcContext): void {
     ctx.applySettings(next);
     return next;
   });
+  // The window sends its last changes this way as it closes. The answer only
+  // says they were taken: the file is written afterwards, and quitting waits
+  // for it (see `SettingsStore.saving`).
+  ipcMain.on(CH.settingsFlush, (event, ...raw: unknown[]) => {
+    try {
+      assertTrusted(event);
+      const parsed = Args.settingsSet.safeParse(raw);
+      if (!parsed.success) throw new Error(`Invalid arguments for ${CH.settingsFlush}.`);
+      // The new settings are in memory at once; the write follows.
+      void ctx.settings.update(parsed.data[0]);
+      ctx.applySettings(ctx.settings.get());
+      event.returnValue = true;
+    } catch {
+      // A synchronous call must always be answered, or the window hangs.
+      event.returnValue = false;
+    }
+  });
+
+  // Watermark: drawn by the same code as on the files, on sample pages.
+  handle(CH.watermarkPreview, Args.watermarkPreview, ([options]) => watermarkPreview(options));
 
   // App
   handle(CH.appInfo, Args.none, (): AppInfo => ({

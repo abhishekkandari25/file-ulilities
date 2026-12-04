@@ -13,7 +13,7 @@ const PROMISES = [
   'There is one exception, and it is yours to make: pressing Download on the Add-Ons page fetches that one file, from the address shown there, and checks it against a fingerprint that ships inside the app.',
   'Originals are never modified or replaced. Outputs go to a separate file.',
   'No history is kept. The queue is forgotten when you close the app; only your preferences are saved.',
-  'Passwords you type under Unlock stay in memory. They are never saved or logged, and are forgotten when you close the app.',
+  'Passwords you type under Unlock or Protect stay in memory. They are never saved or logged, and are forgotten when you close the app.',
   'Links below open in your browser, and only when you click them.',
 ];
 
@@ -21,7 +21,10 @@ const SCOPE = [
   'Unlock removes a password you know. It never guesses, recovers or cracks a password.',
   'Limits that never needed a password are lifted as well: print and copy limits on PDFs, and edit protection in Word, Excel and PowerPoint files (a "password to modify", protected sheets, locked workbooks, restricted editing).',
   'Edit protection can only be removed from the current Office formats (.docx, .xlsx, .pptx), not from the older .doc, .xls and .ppt.',
+  'Protect puts a password to open on a copy: AES-256 for PDFs and for Word, Excel and PowerPoint files, and your choice of AES-256 or the older ZipCrypto for ZIP archives. Each copy is opened with the password before it is saved. The names of the files inside a ZIP stay readable, as the ZIP format has it.',
+  'Protect cannot put a password on the older .doc, .xls and .ppt formats, on 7z or RAR archives, or on a file that already has one.',
   '7z and RAR archives need the 7-Zip add-on. They are unpacked and packed again without the password, so the copy holds the same files but is a new archive; a RAR comes back as a ZIP, because only WinRAR itself can write RAR.',
+  'Watermark draws its text as shapes, so it cannot be selected or copied as text. It can use letters of European languages (Latin, Greek and Cyrillic), digits and common symbols. A PDF that needs a password to open is left as it is.',
   'PDF → Compress changes only the pictures inside a PDF. Text, fonts and drawings are left as they are, and a signed PDF is left alone unless you say otherwise.',
   'PDF → Merge and Pages work only on PDFs that open without a password. A PDF whose printing or copying is limited is not merged or split, because the new files would not keep those limits.',
 ];
@@ -41,9 +44,10 @@ const LINKS: ReadonlyArray<{ key: LinkKey; label: string }> = [
 const NOTICES = [
   'sharp and libvips (Apache-2.0 / LGPL-3.0-or-later) — image processing',
   'pdf-lib (MIT) — creating PDFs and re-encoding the pictures inside them',
-  'qpdf (Apache-2.0) — unlocking, re-packing, merging and splitting PDFs; shipped as a separate program, with the libraries its own release includes',
-  'officecrypto-tool (MIT) — unlocking Word, Excel and PowerPoint files',
-  'zip.js (BSD-3-Clause) — unlocking ZIP archives',
+  'qpdf (Apache-2.0) — unlocking, protecting, watermarking, re-packing, merging and splitting PDFs; shipped as a separate program, with the libraries its own release includes',
+  'Noto Sans Bold (SIL Open Font License 1.1) — the letters of watermarks, drawn as shapes; read with opentype.js (MIT)',
+  'officecrypto-tool (MIT) — unlocking and protecting Word, Excel and PowerPoint files',
+  'zip.js (BSD-3-Clause) — unlocking and protecting ZIP archives',
   'libheif and libde265 (LGPL-3.0) — reading HEIC/HEIF photos',
   'bmp-ts and decode-ico (MIT) — reading BMP and ICO files',
   'ffmpeg (GPL-3.0-or-later) — an optional add-on, installed separately and run as a separate program; it is not part of this app',

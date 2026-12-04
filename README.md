@@ -1,13 +1,14 @@
 # File Utilities
 
 A desktop app for bulk file jobs — compress, resize and convert images, combine
-them into a PDF, remove a password you know from documents, shrink, merge and
-split PDFs, compress, convert, crop and cut videos — that does all of its work on
-your own computer. No uploads, no telemetry, no account.
+them into a PDF, remove a password you know from documents or put one on them,
+watermark PDFs and pictures, shrink, merge and split PDFs, compress, convert, crop
+and cut videos — that does
+all of its work on your own computer. No uploads, no telemetry, no account.
 
 Built with Electron, React, TypeScript and Tailwind CSS. MIT licensed.
 
-> **Status: early.** Images, Unlock, PDF (compress, merge, pages), Video and the
+> **Status: early.** Images, Unlock, Protect, Watermark, PDF (compress, merge, pages), Video and the
 > Add-On Manager work today. Audio is planned and appears in the app as "Soon". There are no
 > installers yet; run it from source.
 
@@ -103,6 +104,62 @@ refuse changes, and the copy simply leaves the note out.
 - Passwords are kept in memory only. They are never written to settings, logs or
   any file, never passed on a command line, and are gone when you close the app.
   An end-to-end test searches the app's whole profile folder for them.
+
+**Protect**
+
+Puts a password to open on a copy of each file. The original is left as it is.
+
+| File                                              | Encryption                                       |
+| ------------------------------------------------- | ------------------------------------------------ |
+| PDF                                               | AES-256; nothing else is limited once it is open |
+| Word, Excel, PowerPoint (`.docx` `.xlsx` `.pptx`) | AES-256, the way Office itself encrypts          |
+| ZIP                                               | AES-256 (default) or ZipCrypto, your choice      |
+
+- Type the password twice; Start waits until both are the same. It is hidden
+  unless you tick **Show password**, and Caps Lock or a space at either end is
+  pointed out.
+- Every copy is opened with the password before it is saved: a copy that does not
+  open is thrown away, never left for you to find out later.
+- **ZIP archives:** AES-256 is strong, but some unzip tools built into Windows and
+  macOS cannot open it (7-Zip, WinRAR and Keka can). ZipCrypto opens almost
+  anywhere and is easily broken. Either way the names of the files inside stay
+  readable, as the ZIP format has it. A ZIP password can only use English
+  letters, digits, spaces and keyboard symbols: the format never said how other
+  letters become bytes, and 7-Zip neither writes nor opens such passwords.
+- Left as they are, and the row says why: a file that already has a password
+  (Unlock it first to change it), a PDF whose printing or copying is limited, and
+  the older `.doc` `.xls` `.ppt` formats (save them as `.docx` `.xlsx` `.pptx`
+  first). 7z and RAR archives are not accepted.
+- A password can be at most 127 bytes long (fewer characters with accented or
+  non-Latin letters): a PDF reads no more of it, and a longer one would be cut
+  short without a word.
+- Like Unlock's, the password stays in memory: never saved, logged or put on a
+  command line.
+
+**Watermark**
+
+Draws a line of text over every page of a PDF, or over a picture, on a copy. The
+original is left as it is.
+
+- **Where:** diagonally or straight across the middle, repeated over the whole
+  page, or along the top or bottom edge. Size, colour (grey, black, red, blue,
+  white) and opacity are your choice, and a preview shows them on a sample page
+  and a sample photo as you type.
+- The size follows the page, so the watermark looks the same on a small photo as
+  on a poster, and on every page of a PDF whose pages differ in size. It stands
+  upright on pages that are turned, and stays inside a page's crop box.
+- The text is drawn as shapes, with the bundled Noto Sans: it looks the same in
+  every PDF reader and cannot be selected or copied as text. It can use letters of
+  European languages (Latin, Greek and Cyrillic), digits and common symbols, up
+  to 100 characters; the box says which characters it cannot show.
+- **PDFs** keep their text, links, forms and bookmarks; the watermark is laid over
+  each page by qpdf. Limits on printing or copying are kept. A PDF that needs a
+  password to open is left as it is (Unlock it first), and a signed PDF is
+  watermarked with a note that its signature is no longer valid in the copy.
+- **Pictures** keep their format (HEIC → JPEG and SVG → PNG, as in Images) and are
+  saved at high quality. A photo's orientation is applied first, so the text is
+  never sideways; an animated GIF or WebP gets it on every frame. Like Images, the
+  copy keeps no location or camera details.
 
 **PDF → Compress**
 
@@ -232,7 +289,7 @@ These are enforced in code and checked by tests, not just promised:
   when complete.
 - **No history.** The queue is forgotten when you quit. Only preferences are
   saved (`settings.json` in the app's user-data folder).
-- **Passwords stay in memory.** What you type under Unlock is never saved, logged
+- **Passwords stay in memory.** What you type under Unlock or Protect is never saved, logged
   or put on a command line (the PDF and archive engines read it from standard
   input), and is cleared when the window closes.
 - **A sandboxed UI.** The window has no Node.js access (`contextIsolation`,
@@ -451,7 +508,12 @@ Third-party components keep their own licences, notably
 and libde265 compiled to WebAssembly), which reads HEIC. It ships as a separate,
 replaceable file rather than inside the app archive.
 
-Unlock and the PDF tools use [qpdf](https://qpdf.sourceforge.io) (Apache-2.0),
+Watermark draws its text with [Noto Sans](https://notofonts.github.io) Bold (SIL Open
+Font License 1.1; the licence ships as `licenses/NotoSans-OFL.txt`), read by
+[opentype.js](https://opentype.js.org) (MIT). The font is never embedded in the
+files: only the shapes of the letters used are drawn.
+
+Unlock, Protect, Watermark and the PDF tools use [qpdf](https://qpdf.sourceforge.io) (Apache-2.0),
 [officecrypto-tool](https://github.com/zurmokeeper/officecrypto-tool) (MIT) and
 [zip.js](https://gildas-lormeau.github.io/zip.js/) (BSD-3-Clause). qpdf is not
 compiled into the app: the project's own release for each platform is shipped

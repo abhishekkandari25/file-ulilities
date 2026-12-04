@@ -7,8 +7,10 @@ import { PlannedPage } from './pages/PlannedPage';
 import { useSettingsStore } from './store/settings';
 import { ImagesPage } from './tools/images/ImagesPage';
 import { PdfPage } from './tools/pdf/PdfPage';
+import { ProtectPage } from './tools/protect/ProtectPage';
 import { UnlockPage } from './tools/unlock/UnlockPage';
 import { VideoPage } from './tools/video/VideoPage';
+import { WatermarkPage } from './tools/watermark/WatermarkPage';
 
 function Page({ page, onSelect }: { page: PageId; onSelect(page: PageId): void }) {
   switch (page) {
@@ -16,6 +18,10 @@ function Page({ page, onSelect }: { page: PageId; onSelect(page: PageId): void }
       return <ImagesPage />;
     case 'unlock':
       return <UnlockPage />;
+    case 'protect':
+      return <ProtectPage />;
+    case 'watermark':
+      return <WatermarkPage />;
     case 'pdf':
       return <PdfPage />;
     case 'video':

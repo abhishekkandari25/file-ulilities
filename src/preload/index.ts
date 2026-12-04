@@ -67,6 +67,11 @@ const api: Api = {
   settings: {
     get: () => ipcRenderer.invoke(CH.settingsGet),
     set: (patch) => ipcRenderer.invoke(CH.settingsSet, patch),
+    flush: (patch) => ipcRenderer.sendSync(CH.settingsFlush, patch) === true,
+  },
+
+  watermark: {
+    preview: (options) => ipcRenderer.invoke(CH.watermarkPreview, options),
   },
 
   app: {

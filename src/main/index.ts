@@ -44,6 +44,7 @@ const binDir = app.isPackaged
 let mainWindow: BrowserWindow | null = null;
 let jobs: JobManager | null = null;
 let addons: AddonManager | null = null;
+let settingsStore: SettingsStore | null = null;
 let quitting = false;
 // Passwords for this session: memory only, gone when the app closes.
 const secrets = new SecretVault();
@@ -131,6 +132,7 @@ if (!app.requestSingleInstanceLock()) {
     hardenSession(session.defaultSession, policy);
 
     const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'));
+    settingsStore = settings;
     applySettings(await settings.load());
 
     const cores = availableParallelism();
@@ -234,6 +236,18 @@ if (!app.requestSingleInstanceLock()) {
     if (quitting || !jobs) return;
     event.preventDefault();
     quitting = true;
-    void Promise.allSettled([jobs.shutdown(), addons?.shutdown()]).finally(() => app.quit());
+    void Promise.allSettled([
+      jobs.shutdown(),
+      addons?.shutdown(),
+      settingsStore?.whenSaved(),
+    ]).finally(() => app.quit());
+  });
+
+  // The window sends its last settings as it closes, which is after
+  // `before-quit`; they are written before the process exits.
+  app.on('will-quit', (event) => {
+    if (!settingsStore?.saving) return;
+    event.preventDefault();
+    void settingsStore.whenSaved().finally(() => app.quit());
   });
 }

@@ -16,6 +16,22 @@ const SAVE_DELAY_MS = 300;
 let pending: SettingsPatch = {};
 let timer: ReturnType<typeof setTimeout> | undefined;
 
+/**
+ * Sends the changes still waiting for the timer, and waits until the main
+ * process has them: closing the window must not lose a change made in its
+ * last moments, which an asynchronous call might not deliver in time.
+ */
+function flushPending(): void {
+  clearTimeout(timer);
+  timer = undefined;
+  if (Object.keys(pending).length === 0) return;
+  const toSave = pending;
+  pending = {};
+  window.api.settings.flush(toSave);
+}
+
+window.addEventListener('beforeunload', flushPending);
+
 function merge(base: Settings, patch: SettingsPatch): Settings {
   return {
     ...base,
@@ -41,6 +57,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     };
     clearTimeout(timer);
     timer = setTimeout(() => {
+      timer = undefined;
       const toSave = pending;
       pending = {};
       void window.api.settings.set(toSave);

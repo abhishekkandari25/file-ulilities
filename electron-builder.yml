@@ -19,6 +19,9 @@ files:
   - out/**
   - package.json
   - '!**/*.map'
+  # Read by the watermark code at the path electron-vite gives it
+  # (resources/ beside out/); it does not copy resources itself.
+  - resources/fonts/NotoSans-Bold.ttf
 
 # Native binaries cannot be loaded from inside the asar archive. libheif-js is
 # unpacked too: it is LGPL, so it stays a separate file a user can replace.
@@ -33,6 +36,9 @@ asarUnpack:
 extraResources:
   - from: resources/bin/${os}-${arch}
     to: bin
+  # The watermark font travels inside the app; its licence must travel with it.
+  - from: resources/fonts/OFL.txt
+    to: licenses/NotoSans-OFL.txt
 
 # The app never updates itself and never phones home.
 publish: null

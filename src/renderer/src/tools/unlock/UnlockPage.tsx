@@ -46,7 +46,7 @@ const startLabel = ({ startable, retrying }: BatchSituation): string => {
 };
 
 /** Where the copies went, said the way the Output row is set. */
-function whereCopiesAre(rules: OutputRules, one: boolean): string {
+export function whereCopiesAre(rules: OutputRules, one: boolean): string {
   const originals = one ? 'the original' : 'the originals';
   switch (rules.mode) {
     case 'subfolder':

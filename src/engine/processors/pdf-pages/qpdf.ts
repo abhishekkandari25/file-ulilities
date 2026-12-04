@@ -29,13 +29,13 @@ export function runQpdf(
   qpdf: string,
   args: readonly string[],
   ctx: JobContext,
-  cwd?: string,
+  options: { cwd?: string; maxOutputBytes?: number } = {},
 ): Promise<ExecResult> {
   // A line break would split one argument into two.
   if (args.some((arg) => /[\r\n]/.test(arg))) {
     throw new Error('A file name contains a line break, which cannot be handed to qpdf.');
   }
-  return ctx.exec(qpdf, ['@-'], { stdin: `${args.join('\n')}\n`, ...(cwd ? { cwd } : {}) });
+  return ctx.exec(qpdf, ['@-'], { stdin: `${args.join('\n')}\n`, ...options });
 }
 
 export async function pageCount(

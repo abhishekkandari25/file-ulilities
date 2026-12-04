@@ -151,7 +151,7 @@ async function writeParts(
   // runs inside the folder and is given a name of the app's own, so a "%d" in
   // the user's file or folder names can never be mistaken for that.
   const args = [task.inputPath, `--split-pages=${plan.every}`, 'part-%d.pdf'];
-  if (!qpdfSucceeded(await runQpdf(qpdf, args, ctx, partial))) return false;
+  if (!qpdfSucceeded(await runQpdf(qpdf, args, ctx, { cwd: partial }))) return false;
   for (const name of await readdir(partial)) {
     const match = /^part-(\d+)(?:-(\d+))?\.pdf$/.exec(name);
     if (!match) continue;

@@ -18,14 +18,18 @@ import officeCrypto from 'officecrypto-tool';
 import sharp from 'sharp';
 import { launchApp, projectRoot, qpdf } from './launch';
 
-// Unlock and the PDF tools, driven the way a person would: add files, type a
-// password or pick a level, press the main button, read what the rows say.
+// Unlock, Protect, Watermark and the PDF tools, driven the way a person would: add
+// files, type a password or pick a level, press the main button, read what the rows say.
 
 sharp.cache(false);
 configure({ useWebWorkers: false });
 
 const FIRST = 'open-sesame-7Q';
 const SECOND = 'second-key-4Z';
+/** The password Protect puts on files. */
+const THIRD = 'protect-me-9X';
+/** Typed into Protect, but refused for ZIP archives; it must never reach the workers. */
+const ACCENTED = 'pässwörd-3K';
 
 let app: ElectronApplication;
 let page: Page;
@@ -35,6 +39,8 @@ let locked: string;
 let pdfs: string;
 let merge: string;
 let pages: string;
+let toProtect: string;
+let toWatermark: string;
 const originals = new Map<string, string>();
 
 const sha = async (path: string): Promise<string> =>
@@ -201,6 +207,34 @@ test.beforeAll(async () => {
   await mkdir(pages);
   await numberedPdf(join(pages, 'ten.pdf'), 10);
   await numberedPdf(join(pages, 'short.pdf'), 2);
+
+  // ── Protect ──
+  toProtect = join(dir, 'To protect');
+  await mkdir(toProtect);
+  await textPdf(join(toProtect, 'a-report.pdf'), 'Board minutes');
+  await copyFile(
+    join(projectRoot, 'tests', 'fixtures', 'office', 'plain.docx'),
+    join(toProtect, 'b-letter.docx'),
+  );
+  await writeFile(join(toProtect, 'c-notes.zip'), await zipOf('zipped notes'));
+  await protect(plain, join(toProtect, 'd-already.pdf'), FIRST);
+  await copyFile(
+    join(projectRoot, 'tests', 'fixtures', 'office', 'sheet.xls'),
+    join(toProtect, 'e-old.xls'),
+  );
+  for (const name of await readdir(toProtect)) {
+    originals.set(join(toProtect, name), await sha(join(toProtect, name)));
+  }
+
+  // ── Watermark ──
+  toWatermark = join(dir, 'To watermark');
+  await mkdir(toWatermark);
+  await textPdf(join(toWatermark, 'a-report.pdf'), 'Board minutes');
+  await writeFile(join(toWatermark, 'b-photo.jpg'), await noiseJpeg(900, 600));
+  await protect(plain, join(toWatermark, 'c-locked.pdf'), FIRST);
+  for (const name of await readdir(toWatermark)) {
+    originals.set(join(toWatermark, name), await sha(join(toWatermark, name)));
+  }
 
   ({ app, page, profile } = await launchApp(dir));
   await expect(page.getByText('Drop images or folders here')).toBeVisible();
@@ -502,10 +536,201 @@ test('PDF Pages: new settings try the left-out file again; a split makes a folde
   await page.getByRole('tab', { name: 'Keep' }).click();
 });
 
+/** Reads the one file in a ZIP archive with a password: its text, and how it was encrypted. */
+async function readZipped(
+  path: string,
+  password: string,
+): Promise<{ text: string; encrypted: boolean; zipCrypto: boolean }> {
+  const reader = new ZipReader(new Uint8ArrayReader(new Uint8Array(await readFile(path))));
+  try {
+    const [entry] = await reader.getEntries();
+    if (!entry || entry.directory) throw new Error(`${path} holds no file`);
+    return {
+      text: await entry.getData(new TextWriter(), { password }),
+      encrypted: entry.encrypted,
+      zipCrypto: entry.zipCrypto,
+    };
+  } finally {
+    await reader.close();
+  }
+}
+
+test('Protect starts with the password box ready, and hidden', async () => {
+  await nav('Protect').click();
+  await expect(page.getByText('Drop files or folders to protect here')).toBeVisible();
+  const box = page.getByLabel('Password', { exact: true });
+  await expect(box).toBeFocused();
+  await expect(box).toHaveAttribute('type', 'password');
+  await expect(page.getByRole('checkbox', { name: 'Show password' })).not.toBeChecked();
+  await expect(mainButton('Protect')).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath('protect-1-empty.png') });
+});
+
+test('Protect: the password is typed twice, and a slip is caught before anything starts', async () => {
+  const added = await page.evaluate((path) => window.api.queue.add('protect', [path]), toProtect);
+  expect(added).toMatchObject({ added: 5, unsupported: 0 });
+  await expect(mainButton('Protect 5 files')).toBeDisabled();
+  await expect(page.locator('footer')).toContainText('Type a password above.');
+
+  // Enter in the first box moves on to the second.
+  await page.keyboard.type(THIRD);
+  await page.keyboard.press('Enter');
+  const again = page.getByLabel('Type it again');
+  await expect(again).toBeFocused();
+  await expect(page.locator('footer')).toContainText(
+    'Type the password again, to be sure it is the one you meant.',
+  );
+
+  await page.keyboard.type('protect-me-9Y');
+  await expect(again).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('footer')).toContainText('The two passwords are not the same.');
+  await expect(mainButton('Protect 5 files')).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath('protect-2-mismatch.png') });
+
+  await again.fill(THIRD);
+  await expect(page.getByText('The passwords match.')).toBeVisible();
+  await expect(mainButton('Protect 5 files')).toBeEnabled();
+  await page.screenshot({ path: test.info().outputPath('protect-3-ready.png') });
+});
+
+test('Protect: each copy opens with the password, and only with it', async () => {
+  await page.getByLabel('Type it again').press('Enter');
+
+  await expect(pill('Protected')).toHaveCount(3);
+  await expect(pill('Has a password')).toHaveCount(1);
+  await expect(pill('Not supported')).toHaveCount(1);
+  await expect(page.getByText(/Save it as \.docx, \.xlsx or \.pptx first\./)).toBeVisible();
+  await expect(nextStep()).toHaveText('1 file could not be given a password. Its row says why.');
+  await page.screenshot({ path: test.info().outputPath('protect-4-done.png') });
+
+  const out = join(toProtect, 'output');
+  expect((await readdir(out)).sort()).toEqual(['a-report.pdf', 'b-letter.docx', 'c-notes.zip']);
+
+  const pdf = join(out, 'a-report.pdf');
+  expect((await qpdf('--requires-password', pdf)).code).toBe(0);
+  expect((await qpdf('--requires-password', `--password=${THIRD}`, pdf)).code).toBe(3);
+  expect((await qpdf('--requires-password', `--password=${FIRST}`, pdf)).code).toBe(0);
+
+  const docx = await readFile(join(out, 'b-letter.docx'));
+  expect(officeCrypto.isEncrypted(docx)).toBe(true);
+  expect(Buffer.from(await officeCrypto.decrypt(docx, { password: THIRD }))).toEqual(
+    await readFile(join(toProtect, 'b-letter.docx')),
+  );
+
+  const zip = join(out, 'c-notes.zip');
+  expect(await readZipped(zip, THIRD)).toEqual({
+    text: 'zipped notes',
+    encrypted: true,
+    zipCrypto: false,
+  });
+  await expect(readZipped(zip, FIRST)).rejects.toThrow();
+
+  for (const [path, hash] of originals) {
+    if (path.startsWith(toProtect)) expect(await sha(path), path).toBe(hash);
+  }
+});
+
+test('Protect: a ZIP archive takes only a plain-letter password; the weak scheme on request', async () => {
+  const more = join(toProtect, 'f-more.zip');
+  await writeFile(more, await zipOf('more notes'));
+  await page.evaluate((path) => window.api.queue.add('protect', [path]), more);
+  await expect(mainButton('Protect 1 file')).toBeEnabled();
+
+  await page.getByLabel('Password', { exact: true }).fill(ACCENTED);
+  await page.getByLabel('Type it again').fill(ACCENTED);
+  await expect(page.locator('footer')).toContainText(
+    'ZIP archives need a password of English letters, digits and symbols.',
+  );
+  // Why, and what to do about it, is said where the password is typed.
+  await expect(page.getByRole('status').filter({ hasText: 'other programs read' })).toContainText(
+    'Use another password, or remove the ZIP archives from the list.',
+  );
+  await expect(mainButton('Protect 1 file')).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath('protect-5-zip-letters.png') });
+
+  await page.getByLabel('Password', { exact: true }).fill(THIRD);
+  await page.getByLabel('Type it again').fill(THIRD);
+  await page.getByLabel('ZIP encryption').selectOption('zipcrypto');
+  await expect(page.getByText(/Opens in nearly every unzip program/)).toBeVisible();
+  // Saved a moment after the change, as every setting is.
+  await expect
+    .poll(() => readFile(join(profile, 'settings.json'), 'utf8'))
+    .toContain('"zipEncryption": "zipcrypto"');
+  await mainButton('Protect 1 file').click();
+
+  await expect(pill('Protected')).toHaveCount(4);
+  expect(await readZipped(join(toProtect, 'output', 'f-more.zip'), THIRD)).toEqual({
+    text: 'more notes',
+    encrypted: true,
+    zipCrypto: true,
+  });
+});
+
+test('Watermark: the text is checked as it is typed, and the preview follows it', async () => {
+  await nav('Watermark').click();
+  await expect(page.getByText('Drop PDFs, pictures or folders here')).toBeVisible();
+  const added = await page.evaluate(
+    (path) => window.api.queue.add('watermark', [path]),
+    toWatermark,
+  );
+  expect(added).toMatchObject({ added: 3, unsupported: 0 });
+  await expect(mainButton('Watermark 3 files')).toBeDisabled();
+  await expect(page.locator('footer')).toContainText('Type the text of the watermark.');
+
+  const box = page.getByLabel('Watermark text');
+  await box.fill('机密');
+  await expect(box).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('status').filter({ hasText: 'cannot show' })).toContainText(
+    'The watermark cannot show 机 密.',
+  );
+  await expect(mainButton('Watermark 3 files')).toBeDisabled();
+  await expect(page.getByRole('img', { name: 'On a page' })).toHaveCount(0);
+
+  await box.fill('CONFIDENTIAL — Ελλάδα');
+  const preview = page.getByRole('img', { name: 'On a page' });
+  await expect(preview).toHaveAttribute('src', /^data:image\/svg\+xml/);
+  await expect(page.getByRole('img', { name: 'On a photo' })).toBeVisible();
+  // The preview changes with the options.
+  const diagonal = await preview.getAttribute('src');
+  await page.getByLabel('Position').selectOption('repeated');
+  await expect(preview).not.toHaveAttribute('src', diagonal ?? '');
+  await expect(mainButton('Watermark 3 files')).toBeEnabled();
+  await page.screenshot({ path: test.info().outputPath('watermark-1-ready.png') });
+});
+
+test('Watermark: PDFs and pictures get it; a locked PDF is pointed to Unlock', async () => {
+  await mainButton('Watermark 3 files').click();
+
+  await expect(pill('Watermarked')).toHaveCount(2);
+  await expect(pill('Locked')).toHaveCount(1);
+  await expect(nextStep()).toHaveText(
+    '1 PDF has a password. Remove it with Unlock (on the left), then watermark the unlocked copy.',
+  );
+  await page.screenshot({ path: test.info().outputPath('watermark-2-done.png') });
+
+  const out = join(toWatermark, 'output');
+  expect((await readdir(out)).sort()).toEqual(['a-report.pdf', 'b-photo.jpg']);
+
+  // Repeated: the text is drawn many times over the page, as shapes.
+  const pdf = join(out, 'a-report.pdf');
+  const qdf = join(dir, 'watermarked-qdf.pdf');
+  expect((await qpdf('--qdf', '--object-streams=disable', pdf, qdf)).code).toBe(0);
+  const content = (await readFile(qdf)).toString('latin1');
+  expect(content.match(/\/Wm Do/g)?.length ?? 0).toBeGreaterThan(5);
+  expect((await PDFDocument.load(await readFile(pdf))).getPageCount()).toBe(1);
+
+  const photo = await sharp(join(out, 'b-photo.jpg')).metadata();
+  expect(photo).toMatchObject({ format: 'jpeg', width: 900, height: 600 });
+
+  for (const [path, hash] of originals) {
+    if (path.startsWith(toWatermark)) expect(await sha(path), path).toBe(hash);
+  }
+});
+
 test('passwords were never written to disk', async () => {
   // Close first, so that everything the app means to save has been saved.
   await app.close();
-  const needles = [FIRST, SECOND].flatMap((password) => [
+  const needles = [FIRST, SECOND, THIRD, ACCENTED].flatMap((password) => [
     Buffer.from(password, 'utf8'),
     Buffer.from(password, 'utf16le'),
   ]);
@@ -526,5 +751,8 @@ test('passwords were never written to disk', async () => {
   await walk(profile);
   expect(scanned).toBeGreaterThan(0);
   expect(hits).toEqual([]);
-  expect(await readFile(join(profile, 'settings.json'), 'utf8')).toContain('copyUnprotected');
+  const settings = await readFile(join(profile, 'settings.json'), 'utf8');
+  expect(settings).toContain('copyUnprotected');
+  // The ZIP choice is a setting and is kept; the password beside it is not.
+  expect(settings).toContain('zipcrypto');
 });

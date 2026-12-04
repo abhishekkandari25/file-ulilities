@@ -31,6 +31,10 @@ export const CH = {
 
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
+  /** Synchronous, for the last changes as the window closes. */
+  settingsFlush: 'settings:flush',
+
+  watermarkPreview: 'watermark:preview',
 
   addonsList: 'addons:list',
   addonsDownload: 'addons:download',

@@ -6,6 +6,8 @@ export const TOOL_IDS = [
   'images',
   'images-to-pdf',
   'unlock',
+  'protect',
+  'watermark',
   'pdf-compress',
   'pdf-merge',
   'pdf-pages',

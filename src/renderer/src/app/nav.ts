@@ -3,14 +3,17 @@ import {
   AudioLines,
   FileText,
   Images,
+  LockKeyhole,
   LockKeyholeOpen,
   Puzzle,
   ShieldCheck,
+  Stamp,
   Video,
   type LucideIcon,
 } from 'lucide-react';
 
-export type PageId = 'images' | 'unlock' | 'pdf' | 'video' | 'audio' | 'add-ons' | 'about';
+export type PageId =
+  'images' | 'unlock' | 'protect' | 'watermark' | 'pdf' | 'video' | 'audio' | 'add-ons' | 'about';
 
 export interface NavItem {
   id: PageId;
@@ -25,6 +28,8 @@ export interface NavItem {
 export const TOOL_NAV: readonly NavItem[] = [
   { id: 'images', label: 'Images', icon: Images, tools: ['images', 'images-to-pdf'] },
   { id: 'unlock', label: 'Unlock', icon: LockKeyholeOpen, tools: ['unlock'] },
+  { id: 'protect', label: 'Protect', icon: LockKeyhole, tools: ['protect'] },
+  { id: 'watermark', label: 'Watermark', icon: Stamp, tools: ['watermark'] },
   {
     id: 'pdf',
     label: 'PDF',

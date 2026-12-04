@@ -40,7 +40,7 @@ export function orientedSize(meta: Metadata, animated: boolean): Size {
   return { width: meta.autoOrient.width, height: meta.autoOrient.height };
 }
 
-interface Encoding {
+export interface Encoding {
   quality: number;
   lossless: boolean;
 }
@@ -61,10 +61,10 @@ const hasQualitySetting = (format: ImageEncodeFormat): boolean =>
   format === 'jpeg' || format === 'png' || format === 'webp' || format === 'avif';
 
 /** Formats without transparency get a white background instead of a black one. */
-const isOpaqueFormat = (format: ImageEncodeFormat): boolean =>
+export const isOpaqueFormat = (format: ImageEncodeFormat): boolean =>
   format === 'jpeg' || format === 'bmp';
 
-async function encode(
+export async function encode(
   image: Sharp,
   format: ImageEncodeFormat,
   { quality, lossless }: Encoding,

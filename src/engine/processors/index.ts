@@ -6,8 +6,10 @@ import { imagesToPdf } from './images/to-pdf';
 import { compressPdfFile } from './pdf-compress';
 import { mergePdfs } from './pdf-pages/merge';
 import { processPdfPages } from './pdf-pages/pages';
+import { protectFile } from './protect';
 import { unlockFile } from './unlock';
 import { processVideo } from './video';
+import { watermarkFile } from './watermark';
 
 const WRONG_KIND: Outcome = {
   status: 'failed',
@@ -30,6 +32,8 @@ export const processors: Record<ToolId, Processor> = {
   'images-to-pdf': async (task, ctx) =>
     task.kind === 'aggregate' ? imagesToPdf(task, ctx) : WRONG_KIND,
   unlock: perFile(unlockFile),
+  protect: perFile(protectFile),
+  watermark: perFile(watermarkFile),
   'pdf-compress': perFile(compressPdfFile),
   'pdf-merge': async (task, ctx) => (task.kind === 'aggregate' ? mergePdfs(task, ctx) : WRONG_KIND),
   'pdf-pages': perFile(processPdfPages),

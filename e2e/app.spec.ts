@@ -80,7 +80,16 @@ test.afterAll(async () => {
 });
 
 test('shows the workspace', async () => {
-  for (const label of ['Images', 'Unlock', 'PDF', 'Video', 'Audio', 'Add-Ons']) {
+  for (const label of [
+    'Images',
+    'Unlock',
+    'Protect',
+    'Watermark',
+    'PDF',
+    'Video',
+    'Audio',
+    'Add-Ons',
+  ]) {
     await expect(page.getByRole('navigation').getByRole('button', { name: label })).toBeVisible();
   }
   await expect(page.getByRole('button', { name: 'Start' })).toBeDisabled();
@@ -278,6 +287,16 @@ test('the renderer is sandboxed and validated', async () => {
     } catch {
       badCall = 'rejected';
     }
+    let badPreview = 'accepted';
+    try {
+      await window.api.watermark.preview({ text: 'x', position: 'left' } as never);
+    } catch {
+      badPreview = 'rejected';
+    }
+    // The synchronous save answers false rather than throwing, so the window never hangs.
+    const badFlush = window.api.settings.flush({ theme: 'neon' } as never)
+      ? 'accepted'
+      : 'rejected';
     return {
       hasRequire: typeof w.require !== 'undefined',
       hasProcess: typeof w.process !== 'undefined',
@@ -285,6 +304,8 @@ test('the renderer is sandboxed and validated', async () => {
       apiKeys: Object.keys(window.api).sort(),
       fetchResult,
       badCall,
+      badPreview,
+      badFlush,
     };
   });
   expect(probe).toEqual({
@@ -302,10 +323,17 @@ test('the renderer is sandboxed and validated', async () => {
       'queue',
       'secrets',
       'settings',
+      'watermark',
     ],
     fetchResult: 'blocked',
     badCall: 'rejected',
+    badPreview: 'rejected',
+    badFlush: 'rejected',
   });
+  // The rejected save changed nothing.
+  expect(await page.evaluate(() => window.api.settings.get().then((s) => s.theme))).not.toBe(
+    'neon',
+  );
 });
 
 test('nothing tried to leave the machine, and the block is live', async () => {

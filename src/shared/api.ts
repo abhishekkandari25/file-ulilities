@@ -4,6 +4,15 @@ import type { AddResult, BatchState, JobsUpdate, Snapshot, SortMode, StartResult
 import type { OutputRules } from './output-rules';
 import type { Settings, SettingsPatch } from './settings';
 import type { ToolId } from './tools/types';
+import type { WatermarkOptions } from './tools/watermark';
+
+/** SVG documents showing a watermark as it would be drawn. */
+export interface WatermarkPreview {
+  /** On an A4 page of a document. */
+  document: string;
+  /** On a landscape photo. */
+  picture: string;
+}
 
 export interface AppInfo {
   name: string;
@@ -99,6 +108,17 @@ export interface Api {
   settings: {
     get(): Promise<Settings>;
     set(patch: SettingsPatch): Promise<Settings>;
+    /**
+     * Saves changes not sent yet, waiting until the main process has them:
+     * for the window's last moments, when an asynchronous call might never
+     * arrive. True when they were taken.
+     */
+    flush(patch: SettingsPatch): boolean;
+  };
+
+  watermark: {
+    /** The watermark on sample pages; null when its text cannot be drawn. */
+    preview(options: WatermarkOptions): Promise<WatermarkPreview | null>;
   };
 
   app: {
