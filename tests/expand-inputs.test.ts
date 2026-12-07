@@ -46,6 +46,25 @@ describe('expandInputs', () => {
     expect(result.truncated).toBe(false);
   });
 
+  it('takes every file for a tool that accepts any kind', async () => {
+    const result = await expandInputs([join(root, 'Trip')], 'any', { skipDirNames: ['output'] });
+    expect(names(result.files)).toEqual([
+      'Trip/a.jpg',
+      'Trip/b.PNG',
+      'Trip/notes.txt',
+      'Trip/day2/c.jpg',
+      'Trip/day10/d.jpg',
+    ]);
+    expect(result.files.map((file) => file.relDir.replaceAll('\\', '/'))).toEqual([
+      'Trip',
+      'Trip',
+      'Trip',
+      'Trip/day2',
+      'Trip/day10',
+    ]);
+    expect(result.unsupported).toBe(0);
+  });
+
   it('never descends into its own output folders or hidden folders', async () => {
     const result = await expandInputs([join(root, 'Trip')], accepts, { skipDirNames: ['OUTPUT'] });
     expect(names(result.files)).not.toContain('Trip/output/a.jpg');

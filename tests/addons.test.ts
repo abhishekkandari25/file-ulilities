@@ -324,6 +324,7 @@ const FEATURED: AddonDefinition = {
         ? ['libx264', 'aac']
         : null;
     },
+    asks: ['libx264', 'libx265', 'aac'],
   },
 };
 
@@ -861,7 +862,7 @@ describe('what an add-on can do', () => {
     const r = await pinned({
       definition: {
         ...FEATURED,
-        features: { queries: [['--no-such-option']], parse: FEATURED.features!.parse },
+        features: { ...FEATURED.features!, queries: [['--no-such-option']] },
       },
     });
     expect(await r.manager.importArchive('ffmpeg', archivePath)).toMatchObject({ ok: true });
@@ -880,6 +881,32 @@ describe('what an add-on can do', () => {
 
     // And remembered from then on.
     const later = await pinned({ root: before.root, definition: FEATURED });
+    expect(only(later).installed?.features).toEqual(['libx264', 'aac']);
+  });
+
+  it('is asked again once the list it was asked about has grown', async () => {
+    const before = await pinned({ definition: FEATURED });
+    await before.manager.importArchive('ffmpeg', archivePath);
+    expect(only(before).installed?.features).toEqual(['libx264', 'aac']);
+
+    // A tool added since needs a name the old answer does not cover: until it
+    // is asked again, nothing is known, rather than that name being missing.
+    const grown: AddonDefinition = {
+      ...FEATURED,
+      features: { ...FEATURED.features!, asks: [...FEATURED.features!.asks, 'libmp3lame'] },
+    };
+    ASKED.length = 0;
+    const r = await pinned({ root: before.root, definition: grown });
+    expect(only(r).installed?.features).toBeNull();
+    await r.manager.refreshFeatures();
+    expect(ASKED).toHaveLength(1);
+    expect(r.states.at(-1)?.installed?.features).toEqual(['libx264', 'aac']);
+
+    // And from then on it is current.
+    ASKED.length = 0;
+    const later = await pinned({ root: before.root, definition: grown });
+    await later.manager.refreshFeatures();
+    expect(ASKED).toHaveLength(0);
     expect(only(later).installed?.features).toEqual(['libx264', 'aac']);
   });
 
@@ -991,7 +1018,7 @@ describe('the 7-Zip add-on', () => {
     expect(card!.info).toMatchObject({
       id: '7zip',
       title: 'Archive engine (7-Zip)',
-      usedBy: 'Unlock needs it for those two kinds of file.',
+      usedBy: 'Unlock needs it for RAR and 7z; Archives needs it to extract anything but a ZIP.',
       programs: [process.platform === 'win32' ? '7z' : '7zz'],
       download: null,
     });
@@ -1069,7 +1096,12 @@ describe('the pinned catalogue', () => {
 
   it('names its files consistently, and matches the mirror files when they are here', async () => {
     for (const id of ADDON_IDS) {
-      const entry = CATALOG[id]!;
+      const entry = CATALOG[id];
+      if (!entry) {
+        // Only an add-on that is never downloaded, on any system, has nothing pinned.
+        expect(ADDONS[id].ownOnly, id).toBeTruthy();
+        continue;
+      }
       expect(entry.release, id).toMatch(new RegExp(`^addons-${id}-`));
       for (const [key, target] of Object.entries(entry.targets)) {
         expect(target.file).toBe(`${id}-${entry.version}-${key}.zip`);

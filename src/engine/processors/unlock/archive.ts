@@ -1,9 +1,19 @@
-import { mkdir, readdir, rename, rm } from 'node:fs/promises';
+import { mkdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { partialPathFor } from '@shared/output-rules';
 import type { JobContext } from '../../context';
-import { throwIfAborted } from '../../lib/errors';
 import type { ExecResult } from '../../lib/exec';
+import {
+  DISK_FULL,
+  diskFull,
+  holdsLinks,
+  LINK_REFUSED,
+  percentages,
+  UNSUPPORTED,
+  UTF8,
+  wipe,
+  WRONG_PASSWORD,
+} from '../../lib/seven-zip';
 import type { UnlockResult } from './types';
 
 // 7z and RAR archives, through the 7-Zip add-on.
@@ -28,42 +38,8 @@ const NOT_WRITTEN = 'The unlocked copy could not be written.';
 const WILDCARDS =
   'Its name or folder contains * or ?, which the archive engine would misread. Rename it and try again.';
 
-// What 7-Zip says, in the only words of its own that are ever looked at.
-const WRONG_PASSWORD = /wrong password/i;
-const UNSUPPORTED = /Unsupported (?:Method|feature)/i;
-const DISK_FULL = /not enough space|no space left/i;
-/** A link 7-Zip would not make: one that leads out of the folder, or one this system refused. */
-const LINK_REFUSED = /Cannot create (?:symbolic|hard) link|Dangerous link path/i;
 /** How `7z l -slt` marks an entry whose data is encrypted. */
 const ENCRYPTED_ENTRY = '\nEncrypted = +';
-
-/** File names and the password are exchanged as UTF-8, whatever the system's own encoding. */
-const UTF8 = '-sccUTF-8';
-
-const wipe = (dir: string): Promise<void> =>
-  rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-
-const diskFull = (): Error => Object.assign(new Error('The disk is full.'), { code: 'ENOSPC' });
-
-/** Follows 7-Zip's progress output ("\r 42% 3 - name") and reports the newest figure. */
-const percentages =
-  (report: (fraction: number) => void) =>
-  (chunk: Buffer): void => {
-    // Only a figure at the start of a line counts: a file name may hold one too.
-    // eslint-disable-next-line no-control-regex -- 7-Zip redraws its progress with backspaces
-    const found = [...chunk.toString('latin1').matchAll(/[\r\n\u0008] *(\d{1,3})%/g)].at(-1);
-    if (found) report(Math.min(1, Number(found[1]) / 100));
-  };
-
-/** Whether anything in a folder, at any depth, is a link rather than a file or a folder. */
-async function holdsLinks(dir: string, signal: AbortSignal): Promise<boolean> {
-  throwIfAborted(signal);
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.isSymbolicLink()) return true;
-    if (entry.isDirectory() && (await holdsLinks(join(dir, entry.name), signal))) return true;
-  }
-  return false;
-}
 
 /** Why unpacking stopped, in this app's words. 7-Zip's own name the files inside. */
 function explain(result: ExecResult): UnlockResult {

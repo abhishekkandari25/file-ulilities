@@ -20,6 +20,20 @@ function ProgressBar({ value }: { value: number }) {
   );
 }
 
+/** Work is going on, but how far along it is cannot be told: no percentage is claimed. */
+function BusyBar({ label }: { label: string }) {
+  return (
+    <span
+      role="progressbar"
+      aria-label={label}
+      aria-valuetext={label}
+      className="block h-1.5 min-w-10 flex-1 overflow-hidden rounded-full bg-sunken"
+    >
+      <span className="slide-across block h-full w-1/3 rounded-full bg-accent" />
+    </span>
+  );
+}
+
 /**
  * A row's status: a pill with an icon and a word, then either the reason for
  * it or, while the file is being worked on, its progress. The reason gets the
@@ -40,7 +54,11 @@ export function StatusBadge({ job }: { job: Job }) {
         {look.label}
       </span>
       {job.status === 'processing' ? (
-        <ProgressBar value={job.progress} />
+        look.indeterminate ? (
+          <BusyBar label={look.label} />
+        ) : (
+          <ProgressBar value={job.progress} />
+        )
       ) : (
         job.detail && (
           <span className="truncate text-[12px] text-muted" title={job.detail}>

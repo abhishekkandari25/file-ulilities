@@ -1,14 +1,22 @@
 import type { Outcome, SingleTask } from '@shared/engine-protocol';
 import type { ToolId } from '@shared/tools';
 import type { JobContext, Processor } from '../context';
+import { createZip } from './archives/create';
+import { extractArchiveFile } from './archives/extract';
+import { processAudio } from './audio';
 import { processImage } from './images/pipeline';
 import { imagesToPdf } from './images/to-pdf';
+import { convertOfficeFile } from './office-to-pdf';
 import { compressPdfFile } from './pdf-compress';
+import { makeSearchable } from './pdf-ocr';
 import { mergePdfs } from './pdf-pages/merge';
 import { processPdfPages } from './pdf-pages/pages';
+import { pdfToImages } from './pdf-to-images';
 import { protectFile } from './protect';
+import { processSpreadsheet } from './spreadsheets';
 import { unlockFile } from './unlock';
 import { processVideo } from './video';
+import { joinClips } from './video/join';
 import { watermarkFile } from './watermark';
 
 const WRONG_KIND: Outcome = {
@@ -37,5 +45,15 @@ export const processors: Record<ToolId, Processor> = {
   'pdf-compress': perFile(compressPdfFile),
   'pdf-merge': async (task, ctx) => (task.kind === 'aggregate' ? mergePdfs(task, ctx) : WRONG_KIND),
   'pdf-pages': perFile(processPdfPages),
+  'pdf-to-images': perFile(pdfToImages),
+  'office-to-pdf': perFile(convertOfficeFile),
   video: perFile(processVideo),
+  'video-join': async (task, ctx) =>
+    task.kind === 'aggregate' ? joinClips(task, ctx) : WRONG_KIND,
+  'archive-create': async (task, ctx) =>
+    task.kind === 'aggregate' ? createZip(task, ctx) : WRONG_KIND,
+  'archive-extract': perFile((task, ctx) => extractArchiveFile(task, ctx)),
+  audio: perFile(processAudio),
+  spreadsheets: perFile(processSpreadsheet),
+  'pdf-ocr': perFile(makeSearchable),
 };

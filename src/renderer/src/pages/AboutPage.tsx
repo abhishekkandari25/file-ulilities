@@ -12,7 +12,7 @@ const PROMISES = [
   'The app makes no network requests of its own: no telemetry, analytics, crash reports or update checks. Requests to anything but its own files are blocked.',
   'There is one exception, and it is yours to make: pressing Download on the Add-Ons page fetches that one file, from the address shown there, and checks it against a fingerprint that ships inside the app.',
   'Originals are never modified or replaced. Outputs go to a separate file.',
-  'No history is kept. The queue is forgotten when you close the app; only your preferences are saved.',
+  'No history is kept. The queue is forgotten when you close the app. Only your preferences are saved, along with the folder you last added files from, so the next picker opens there.',
   'Passwords you type under Unlock or Protect stay in memory. They are never saved or logged, and are forgotten when you close the app.',
   'Links below open in your browser, and only when you click them.',
 ];
@@ -27,6 +27,11 @@ const SCOPE = [
   'Watermark draws its text as shapes, so it cannot be selected or copied as text. It can use letters of European languages (Latin, Greek and Cyrillic), digits and common symbols. A PDF that needs a password to open is left as it is.',
   'PDF → Compress changes only the pictures inside a PDF. Text, fonts and drawings are left as they are, and a signed PDF is left alone unless you say otherwise.',
   'PDF → Merge and Pages work only on PDFs that open without a password. A PDF whose printing or copying is limited is not merged or split, because the new files would not keep those limits.',
+  'PDF → To images draws pages as a viewer shows them, forms and notes included, on white. It works only on PDFs that open without a password and do not limit printing or copying, since an image keeps no limits. A page too large for the resolution chosen is drawn smaller.',
+  'PDF → Make searchable adds the text it reads as an invisible layer and changes nothing that can be seen; pages that already have text are left as they are. Reading is never perfect: check what matters. Scans should be the right way up unless the Page orientation add-on is installed. A PDF that has a password or is protected against changes is left to Unlock, and a signed one is left alone.',
+  'Archives makes ZIP archives and unpacks ZIP, 7z, RAR, TAR and other archives; all but ZIP need the 7-Zip add-on. An archive that has a password is left to Unlock. One whose files would land outside its folder, or that holds links, is not unpacked at all, and empty folders are not carried into a new ZIP.',
+  'Audio needs the ffmpeg add-on. It takes the first sound track of a sound file or a video, and keeps the tags a music player shows and the cover picture (WAV cannot hold one); the location and dates of a video are left out. A copy of ffmpeg built without the MP3 encoder cannot write MP3.',
+  'Spreadsheets reads .xlsx, .xlsm, .xls and CSV files and saves CSV or .xlsx, values only: a formula gives the value it last showed and is never worked out again, and formatting, charts, pictures and macros are left out. A workbook with several sheets becomes a folder of CSV files, hidden sheets included. Text from a CSV that starts with "=" stays text in a workbook, never a formula. A file that has a password is left to Unlock.',
 ];
 
 const THEMES: ReadonlyArray<{ value: Settings['theme']; label: string }> = [
@@ -45,13 +50,16 @@ const NOTICES = [
   'sharp and libvips (Apache-2.0 / LGPL-3.0-or-later) — image processing',
   'pdf-lib (MIT) — creating PDFs and re-encoding the pictures inside them',
   'qpdf (Apache-2.0) — unlocking, protecting, watermarking, re-packing, merging and splitting PDFs; shipped as a separate program, with the libraries its own release includes',
+  'PDFium (BSD-3-Clause / Apache-2.0) — drawing PDF pages as images; built as WebAssembly with FreeType, HarfBuzz, ICU, Abseil, libjpeg-turbo, zlib, Little CMS, OpenJPEG, Anti-Grain Geometry and fast_float, each under its own licence, and loaded by @hyzyla/pdfium (MIT)',
+  'Tesseract (Apache-2.0) — reading text in scans and images; built as WebAssembly with Leptonica (BSD-2-Clause), libpng, libtiff and zlib, each under its own licence, by tesseract.js-core (Apache-2.0), and run through tesseract.js (Apache-2.0). Its English language data (tessdata_fast, Apache-2.0) ships with the app; other languages and the page-orientation data are optional add-ons under the same licence',
   'Noto Sans Bold (SIL Open Font License 1.1) — the letters of watermarks, drawn as shapes; read with opentype.js (MIT)',
   'officecrypto-tool (MIT) — unlocking and protecting Word, Excel and PowerPoint files',
-  'zip.js (BSD-3-Clause) — unlocking and protecting ZIP archives',
+  'zip.js (BSD-3-Clause) — making, unpacking, unlocking and protecting ZIP archives, and checking Excel workbooks before they are read',
+  'SheetJS Community Edition (Apache-2.0) — reading and writing spreadsheets',
   'libheif and libde265 (LGPL-3.0) — reading HEIC/HEIF photos',
   'bmp-ts and decode-ico (MIT) — reading BMP and ICO files',
   'ffmpeg (GPL-3.0-or-later) — an optional add-on, installed separately and run as a separate program; it is not part of this app',
-  '7-Zip (LGPL-2.1-or-later, with a restriction on its RAR code) — an optional add-on for unlocking 7z and RAR archives, installed separately and run as a separate program; it is not part of this app',
+  '7-Zip (LGPL-2.1-or-later, with a restriction on its RAR code) — an optional add-on for unlocking 7z and RAR archives and unpacking other kinds, installed separately and run as a separate program; it is not part of this app',
   'Electron, React, Tailwind CSS (MIT)',
 ];
 

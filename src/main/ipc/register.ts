@@ -13,11 +13,14 @@ import type { AddonId, AddonResult } from '@shared/addons';
 import type { AppInfo } from '@shared/api';
 import { CH, type LinkKey } from '@shared/channels';
 import type { AddResult } from '@shared/jobs';
+import type { MonitorLevel } from '@shared/monitor';
 import type { Settings } from '@shared/settings';
 import { getTool, type ToolId } from '@shared/tools';
 import { watermarkPreview } from '../../engine/processors/watermark/preview';
 import { ADDONS, CATALOG, fileNameOf } from '../addons/definitions';
 import type { AddonManager } from '../addons/manager';
+import { DATA_CATALOG, DATA_PACKS, type DataPackManager } from '../addons/data-packs';
+import { folderToRemember, pickerStart } from '../files/picker-folder';
 import type { JobManager } from '../jobs/job-manager';
 import { REPOSITORY } from '../project';
 import type { SecretVault } from '../secrets';
@@ -29,6 +32,10 @@ export interface IpcContext {
   settings: SettingsStore;
   secrets: SecretVault;
   addons: AddonManager;
+  /** Data add-ons, such as the languages text can be read in. */
+  dataPacks?: DataPackManager;
+  /** The resource monitor (see `monitor/resource-monitor.ts`). */
+  monitor: { setLevel(level: MonitorLevel): void };
   getWindow(): BrowserWindow | null;
   /** True only for the app's own page. */
   isAppPage(url: string): boolean;
@@ -48,6 +55,11 @@ const LINKS: Record<LinkKey, string> = {
   ffmpegLicence: 'https://ffmpeg.org/legal.html',
   '7zipFiles': addonFiles('7zip'),
   '7zipLicence': 'https://www.7-zip.org/license.txt',
+  // Never shown: LibreOffice has no download here, so no files of ours.
+  libreofficeFiles: 'https://www.libreoffice.org/download/source-code/',
+  libreofficeLicence: 'https://www.libreoffice.org/about-us/licenses/',
+  tessdataFiles: `${REPOSITORY}/releases/tag/${DATA_CATALOG.tessdata?.release ?? ''}`,
+  tessdataLicence: 'https://github.com/tesseract-ocr/tessdata_fast/blob/main/LICENSE',
 };
 
 const BACKED_OUT: AddonResult = { ok: false, cancelled: true };
@@ -89,15 +101,21 @@ export function registerIpc(ctx: IpcContext): void {
     if (!win) return null;
     const tool = getTool(toolId);
     const picking = properties?.includes('openDirectory') ? 'folder' : 'files';
+    const start = await pickerStart(ctx.settings.get().lastFolder);
     const result = await dialog.showOpenDialog(win, {
       title: picking === 'folder' ? 'Add folder' : 'Add files',
+      ...(start ? { defaultPath: start } : {}),
       properties,
       filters:
-        picking === 'files'
+        // A tool that takes any file shows every file.
+        picking === 'files' && tool.accepts !== 'any'
           ? [{ name: tool.title, extensions: tool.accepts.map((ext) => ext.slice(1)) }]
           : undefined,
     });
     if (result.canceled || result.filePaths.length === 0) return null;
+    // Both pickers open where this one ended, in this session and the next.
+    const lastFolder = folderToRemember(result.filePaths);
+    if (lastFolder !== ctx.settings.get().lastFolder) void ctx.settings.update({ lastFolder });
     return ctx.jobs.addInputs(toolId, result.filePaths, skipDirNames());
   };
 
@@ -111,8 +129,12 @@ export function registerIpc(ctx: IpcContext): void {
   handle(CH.dialogPickOutputFolder, Args.none, async () => {
     const win = ctx.getWindow();
     if (!win) return null;
+    // The output folder already chosen, else where files were last added from.
+    const { outputRules, lastFolder } = ctx.settings.get();
+    const start = (await pickerStart(outputRules.folder)) ?? (await pickerStart(lastFolder));
     const result = await dialog.showOpenDialog(win, {
       title: 'Choose output folder',
+      ...(start ? { defaultPath: start } : {}),
       properties: ['openDirectory', 'createDirectory'],
     });
     return result.canceled ? null : (result.filePaths[0] ?? null);
@@ -215,6 +237,28 @@ export function registerIpc(ctx: IpcContext): void {
     return true;
   });
 
+  // Data add-ons. As above, the window names a pack and an item's code; the
+  // address comes from the catalogue, and files from a picker the user answers.
+  const dataPacks = ctx.dataPacks;
+  if (dataPacks) {
+    handle(CH.addonsDataList, Args.none, () => dataPacks.list());
+    handle(CH.addonsDataDownload, Args.dataItem, ([pack, item]) => dataPacks.download(pack, item));
+    handle(CH.addonsDataCancel, Args.dataItem, ([pack, item]) => dataPacks.cancel(pack, item));
+    handle(CH.addonsDataRemove, Args.dataItem, ([pack, item]) => dataPacks.remove(pack, item));
+    handle(CH.addonsDataImport, Args.dataPack, async ([pack]) => {
+      const win = ctx.getWindow();
+      if (!win) return BACKED_OUT;
+      const definition = DATA_PACKS[pack];
+      const result = await dialog.showOpenDialog(win, {
+        title: `Import ${definition.title.toLowerCase()}`,
+        filters: [{ name: definition.title, extensions: [definition.extension.slice(1)] }],
+        properties: ['openFile', 'multiSelections'],
+      });
+      if (result.canceled || result.filePaths.length === 0) return BACKED_OUT;
+      return dataPacks.importFiles(pack, result.filePaths);
+    });
+  }
+
   // Settings
   handle(CH.settingsGet, Args.none, () => ctx.settings.get());
   handle(CH.settingsSet, Args.settingsSet, async ([patch]) => {
@@ -259,4 +303,8 @@ export function registerIpc(ctx: IpcContext): void {
   // Hands a fixed URL to the system browser on an explicit click. The app
   // itself still makes no request.
   handle(CH.appOpenLink, Args.openLink, ([key]) => shell.openExternal(LINKS[key]));
+
+  // Resource monitor: the window says how closely it is watching, and that is
+  // all it can say. Which processes are measured is decided here.
+  handle(CH.monitorWatch, Args.monitorWatch, ([level]) => ctx.monitor.setLevel(level));
 }

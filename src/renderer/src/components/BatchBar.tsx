@@ -72,7 +72,7 @@ export function BatchBar({
 }: BatchBarProps) {
   const queue = useQueueStore((state) => state.tools[tool.id]);
   const stats = useMemo(() => computeStats(queue), [queue]);
-  const { phase, result, error } = queue.batch;
+  const { phase, result, error, waiting: heldBack } = queue.batch;
   const { api } = window;
   const aggregate = tool.mode === 'aggregate';
   const finished = stats.done + stats.skipped + stats.failed;
@@ -157,6 +157,15 @@ export function BatchBar({
                 {fileName(result.outputPath)}
               </span>
               <span className="tabular-nums text-muted">{formatBytes(result.outputBytes)}</span>
+              {result.detail && (
+                <span
+                  data-testid="result-detail"
+                  className="min-w-0 truncate text-muted"
+                  title={result.detail}
+                >
+                  {result.detail}
+                </span>
+              )}
               <Button
                 variant="ghost"
                 className="h-6 px-2"
@@ -168,6 +177,16 @@ export function BatchBar({
             </div>
           )}
           {error && <div className="mt-0.5 truncate text-[13px] text-bad">{error}</div>}
+          {/* Another tool holds a slot this one shares (a video encode). */}
+          {heldBack && (
+            <div
+              data-testid="slot-wait"
+              title={heldBack}
+              className="mt-0.5 truncate text-[13px] text-fg"
+            >
+              {heldBack}
+            </div>
+          )}
           {problem && !active && situation.startable > 0 && (
             <div className="mt-0.5 truncate text-[13px] text-warn">{problem}</div>
           )}

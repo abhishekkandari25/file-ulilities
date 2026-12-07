@@ -81,6 +81,8 @@ const StoredSchema = z.strictObject({
   programs: z.record(z.string(), z.string().min(1).max(32_767)),
   /** What the main program said it can do. Absent when not known (see `refreshFeatures`). */
   features: z.array(z.string().max(64)).max(64).optional(),
+  /** What it was asked about (the definition's `asks` at the time). */
+  asked: z.array(z.string().max(64)).max(64).optional(),
 });
 type Stored = z.infer<typeof StoredSchema>;
 
@@ -188,8 +190,9 @@ export class AddonManager {
 
   /**
    * Asks installed add-ons what they can do, where that is not known (an
-   * install from before the question was asked, or one whose answer could not
-   * be read) or may have changed: the user's own copy can be upgraded in place.
+   * install from before the question was asked, or before a name was added to
+   * it, or one whose answer could not be read) or may have changed: the user's
+   * own copy can be upgraded in place.
    * Runs after start-up, out of the way; never throws, and changes nothing
    * that an action on the add-on has changed in the meantime.
    */
@@ -198,7 +201,8 @@ export class AddonManager {
       ADDON_IDS.map(async (id) => {
         const stored = this.slots[id].stored;
         if (!stored || !this.deps.definitions[id].features) return;
-        if (stored.features && stored.source !== 'own') return;
+        const known = this.featuresOf(id, stored);
+        if (known && stored.source !== 'own') return;
         let features: string[] | null;
         try {
           features = await this.probeFeatures(
@@ -210,8 +214,8 @@ export class AddonManager {
           return;
         }
         if (features === null || this.slots[id].stored !== stored) return;
-        if (stored.features && stored.features.join('\n') === features.join('\n')) return;
-        this.slots[id].stored = { ...stored, features };
+        if (known && known.join('\n') === features.join('\n')) return;
+        this.slots[id].stored = { ...stored, ...this.featureRecord(id, features) };
         await this.save().catch(() => undefined);
         this.emit(id);
       }),
@@ -268,6 +272,9 @@ export class AddonManager {
   /** Installs from an archive the user fetched themselves. The archive is left where it is. */
   importArchive(id: AddonId, zipPath: string): Promise<AddonResult> {
     return this.act(id, async (signal) => {
+      if (this.deps.definitions[id].ownOnly) {
+        throw new AddonError(`Only your own copy can be used. ${NOTHING.unpacked}`);
+      }
       this.setActivity(id, { phase: 'checking' });
       const target = this.deps.targets[id];
       const verified = target ? (await hashFile(zipPath, signal)) === target.sha256 : false;
@@ -281,9 +288,13 @@ export class AddonManager {
   }
 
   /** Uses a program the user already has, where it is. Nothing is copied. */
-  useOwn(id: AddonId, mainProgramPath: string): Promise<AddonResult> {
+  useOwn(id: AddonId, picked: string): Promise<AddonResult> {
     return this.act(id, async (signal) => {
       const { definitions, platform } = this.deps;
+      // The file chosen may be a launcher, or an app, rather than the program.
+      const resolved = definitions[id].resolveOwn?.(picked, platform) ?? { path: picked };
+      if ('refused' in resolved) throw new AddonError(`${resolved.refused} ${NOTHING.own}`);
+      const mainProgramPath = resolved.path;
       const [main, ...others] = definitions[id].programs;
       const programs: Record<string, string> = { [main!.name]: mainProgramPath };
       for (const other of others) {
@@ -303,7 +314,7 @@ export class AddonManager {
         verified: false,
         version,
         programs,
-        ...(features ? { features } : {}),
+        ...this.featureRecord(id, features),
       });
     });
   }
@@ -452,7 +463,13 @@ export class AddonManager {
 
       const dir = `${id}-${token()}`;
       await renameWithRetry(staging, join(root, dir));
-      await this.replace(id, { ...how, version, dir, programs, ...(features ? { features } : {}) });
+      await this.replace(id, {
+        ...how,
+        version,
+        dir,
+        programs,
+        ...this.featureRecord(id, features),
+      });
     } finally {
       await rm(staging, { recursive: true, force: true }).catch(() => undefined);
     }
@@ -573,9 +590,29 @@ export class AddonManager {
     return spec.parse(outputs);
   }
 
+  /** An answer about what the main program can do, as it is recorded. */
+  private featureRecord(
+    id: AddonId,
+    features: string[] | null,
+  ): Pick<Stored, 'features' | 'asked'> {
+    const asks = this.deps.definitions[id].features?.asks;
+    return features && asks ? { features, asked: [...asks] } : {};
+  }
+
+  /**
+   * What a record says the main program can do, or null when that is not
+   * known: never asked, or asked about another list than today's (a name
+   * added since, for a new tool, would read as missing).
+   */
+  private featuresOf(id: AddonId, stored: Stored): string[] | null {
+    const asks = this.deps.definitions[id].features?.asks;
+    if (!stored.features || !asks || !stored.asked) return null;
+    return stored.asked.join('\n') === asks.join('\n') ? stored.features : null;
+  }
+
   /** What a program is called on this system, for messages. */
   private nameOf(spec: ProgramSpec): string {
-    return programNameOn(spec, this.deps.platform);
+    return spec.displayName ?? programNameOn(spec, this.deps.platform);
   }
 
   private namesOf(id: AddonId): string {
@@ -628,7 +665,11 @@ export class AddonManager {
     const names = definitions[id].programs.map((program) => fileNameOf(program, platform));
     for (const dir of [...knownDirsOf(definitions[id], platform), ...searchDirs]) {
       if (dir === '' || !names.every((name) => existsSync(join(dir, name)))) continue;
-      return join(dir, names[0]!);
+      const found = join(dir, names[0]!);
+      if (definitions[id].resolveOwn && 'refused' in definitions[id].resolveOwn(found, platform)) {
+        continue;
+      }
+      return found;
     }
     return null;
   }
@@ -674,7 +715,7 @@ export class AddonManager {
         version: slot.stored.version,
         verified: slot.stored.verified,
         location: slot.stored.source === 'own' ? main : dirname(main),
-        features: slot.stored.features ?? null,
+        features: this.featuresOf(id, slot.stored),
       };
     }
     return {
@@ -696,6 +737,7 @@ export class AddonManager {
               sha256: target.sha256,
             }
           : null,
+        ...(definition.ownOnly ? { ownOnly: definition.ownOnly } : {}),
       },
       installed,
       activity: slot.activity,

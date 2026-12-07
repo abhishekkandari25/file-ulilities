@@ -121,9 +121,48 @@ export const ImageOptionsSchema = z.strictObject({
   ]),
   /** Metadata (EXIF, GPS, ICC…) is stripped unless this is true. */
   keepMetadata: z.boolean(),
+  // The five settings below default so that options saved before they existed still load.
+  /**
+   * A turn, clockwise, applied to the picture as it is seen: after a photo's
+   * own orientation has been put right. `right` is 90°, `left` 270°.
+   */
+  rotate: z.enum(['none', 'right', 'left', 'upside-down']).default('none'),
+  /** Mirrors left and right, after the turn. */
+  flipHorizontal: z.boolean().default(false),
+  /** Mirrors top and bottom, after the turn. */
+  flipVertical: z.boolean().default(false),
+  /** -100 (darker) to 100 (lighter); 0 leaves the picture alone. */
+  brightness: z.number().int().min(-100).max(100).default(0),
+  /** -100 (flatter) to 100 (punchier); 0 leaves the picture alone. */
+  contrast: z.number().int().min(-100).max(100).default(0),
 });
 
 export type ImageOptions = z.infer<typeof ImageOptionsSchema>;
+
+/** The settings that change how a picture looks rather than how it is stored. */
+export type ImageAdjustments = Pick<
+  ImageOptions,
+  'rotate' | 'flipHorizontal' | 'flipVertical' | 'brightness' | 'contrast'
+>;
+
+export const NO_ADJUSTMENTS: ImageAdjustments = {
+  rotate: 'none',
+  flipHorizontal: false,
+  flipVertical: false,
+  brightness: 0,
+  contrast: 0,
+};
+
+/** Whether the picture is turned, mirrored or made lighter, darker, flatter or punchier. */
+export function adjustsImage(options: ImageAdjustments): boolean {
+  return (
+    options.rotate !== 'none' ||
+    options.flipHorizontal ||
+    options.flipVertical ||
+    options.brightness !== 0 ||
+    options.contrast !== 0
+  );
+}
 
 /** The format a given input is written as under these options. */
 export function resolveOutputFormat(
@@ -143,6 +182,7 @@ const base: ImageOptions = {
   resize: { mode: 'none' },
   crop: { mode: 'none' },
   keepMetadata: false,
+  ...NO_ADJUSTMENTS,
 };
 
 export const IMAGE_PRESETS: readonly Preset<ImageOptions>[] = [
@@ -220,9 +260,10 @@ export const imagesManifest: ToolManifest<ImageOptions> = {
       !options.compress &&
       options.resize.mode === 'none' &&
       options.crop.mode === 'none' &&
+      !adjustsImage(options) &&
       options.keepMetadata;
     return changesNothing
-      ? 'Nothing to do yet: choose a format, turn on compression, or set a resize or crop.'
+      ? 'Nothing to do yet: choose a format, turn on compression, or set a resize, crop, turn or adjustment.'
       : null;
   },
 };

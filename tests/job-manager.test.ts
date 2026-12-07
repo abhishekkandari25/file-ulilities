@@ -2,10 +2,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { CANCELLED, type EngineTask, type Outcome } from '@shared/engine-protocol';
 import type { BatchState, Job, JobsUpdate } from '@shared/jobs';
 import { DEFAULT_OUTPUT_RULES, partialPathFor, type OutputRules } from '@shared/output-rules';
+import { archiveCreateManifest } from '@shared/tools/archives';
 import { imagesManifest } from '@shared/tools/images';
 import { imagesToPdfManifest } from '@shared/tools/images-to-pdf';
+import { pdfToImagesManifest } from '@shared/tools/pdf-to-images';
 import type { ToolId } from '@shared/tools';
 import { videoManifest } from '@shared/tools/video';
+import { videoJoinManifest } from '@shared/tools/video-join';
 import { pathKey } from '../src/main/files/output-path';
 import { JobManager } from '../src/main/jobs/job-manager';
 import type { TaskEvents, TaskHandle, TaskRunner } from '../src/main/jobs/task-runner';
@@ -58,15 +61,19 @@ function setup() {
   const removed: string[] = [];
   const jobs = new Map<string, Job>();
   const batches = new Map<ToolId, BatchState>();
+  /** The folder a path was found in, below the folder the user added. */
+  const relDirs = new Map<string, string>();
   let orders: Partial<Record<ToolId, string[]>> = {};
   let nextId = 0;
 
   const manager = new JobManager({
     runner,
     expand: async (paths, accepts) => {
-      const accepted = paths.filter((p) => accepts.some((ext) => p.toLowerCase().endsWith(ext)));
+      const accepted = paths.filter(
+        (p) => accepts === 'any' || accepts.some((ext) => p.toLowerCase().endsWith(ext)),
+      );
       return {
-        files: accepted.map((path) => ({ path, size: 1000, relDir: '' })),
+        files: accepted.map((path) => ({ path, size: 1000, relDir: relDirs.get(path) ?? '' })),
         unsupported: paths.length - accepted.length,
         truncated: false,
         skippedFolders: 0,
@@ -110,6 +117,7 @@ function setup() {
     removed,
     jobs,
     batches,
+    relDirs,
     byName,
     statuses,
     phase,
@@ -333,6 +341,264 @@ describe('per-tool limits', () => {
   });
 });
 
+describe('one video encode at a time, across Convert and Join', () => {
+  const WAIT_FOR_JOIN = 'Waiting for the join to finish, so the two do not share the processor.';
+  const WAIT_FOR_CONVERT =
+    'Waiting for the video being converted to finish, so the two do not share the processor.';
+  const isEncode = (task: EngineTask): boolean =>
+    task.toolId === 'video' || task.toolId === 'video-join';
+
+  const convert = (rules: Partial<OutputRules> = {}) =>
+    t.manager.start('video', videoManifest.defaults, { ...DEFAULT_OUTPUT_RULES, ...rules });
+  const join = (rules: Partial<OutputRules> = {}) =>
+    t.manager.start('video-join', videoJoinManifest.defaults, {
+      ...DEFAULT_OUTPUT_RULES,
+      ...rules,
+    });
+  /** What is being encoded: a video's name, or "join". */
+  const encodes = (): string[] =>
+    t.runner.inFlight
+      .filter((entry) => isEncode(entry.task))
+      .map((entry) =>
+        entry.task.kind === 'single' ? entry.task.inputPath.split('\\').pop()! : 'join',
+      );
+  const finishEncode = (outcome: Outcome = done()) => t.runner.finish(outcome, isEncode);
+  const waiting = (toolId: ToolId) => t.batches.get(toolId)?.waiting;
+  const detail = (name: string) => t.byName(name).detail;
+
+  beforeEach(async () => {
+    await t.manager.addInputs('video', files('a.mp4', 'b.mp4', 'c.mp4'), []);
+    await t.manager.addInputs('video-join', files('x.mov', 'y.mov'), []);
+  });
+
+  it('keeps a join waiting while a video is converted, though a worker is free', () => {
+    expect(convert()).toEqual({ ok: true });
+    expect(join()).toEqual({ ok: true });
+    expect(t.runner.busy).toBe(1);
+    expect(encodes()).toEqual(['a.mp4']);
+    expect(t.statuses()).toMatchObject({ 'x.mov': 'queued', 'y.mov': 'queued' });
+    expect(t.batches.get('video-join')).toMatchObject({
+      phase: 'running',
+      waiting: WAIT_FOR_CONVERT,
+    });
+    // The join is one task: the batch says why, not each of its rows.
+    expect(detail('x.mov')).toBeUndefined();
+    // Convert's own rows wait for its own video, not for another tool.
+    expect(waiting('video')).toBeUndefined();
+    expect(detail('b.mp4')).toBeUndefined();
+
+    // The join starts by itself once that one video is done.
+    finishEncode();
+    expect(encodes()).toEqual(['join']);
+    expect(waiting('video-join')).toBeUndefined();
+    expect(t.statuses()).toMatchObject({
+      'a.mp4': 'done',
+      'b.mp4': 'queued',
+      'x.mov': 'processing',
+    });
+  });
+
+  it('takes turns, so a join waits for one video, not for the whole batch', () => {
+    convert();
+    join();
+    finishEncode();
+    expect(encodes()).toEqual(['join']);
+    // Only the next video in line says why it waits.
+    expect(detail('b.mp4')).toBe(WAIT_FOR_JOIN);
+    expect(detail('c.mp4')).toBeUndefined();
+    expect(waiting('video')).toBe(WAIT_FOR_JOIN);
+
+    finishEncode(); // the join
+    expect(t.batches.get('video-join')).toMatchObject({
+      phase: 'idle',
+      result: { outputPath: 'C:\\in\\output\\joined.mp4' },
+    });
+    expect(encodes()).toEqual(['b.mp4']);
+    expect(detail('b.mp4')).toBeUndefined();
+    expect(waiting('video')).toBeUndefined();
+
+    // Joined again while b.mp4 is converted: once more, one video, then the join.
+    expect(join()).toEqual({ ok: true });
+    expect(encodes()).toEqual(['b.mp4']);
+    expect(waiting('video-join')).toBe(WAIT_FOR_CONVERT);
+    finishEncode();
+    expect(encodes()).toEqual(['join']);
+    expect(detail('c.mp4')).toBe(WAIT_FOR_JOIN);
+    finishEncode();
+    expect(encodes()).toEqual(['c.mp4']);
+    finishEncode();
+    expect(encodes()).toEqual([]);
+    expect([t.phase('video'), t.phase('video-join')]).toEqual(['idle', 'idle']);
+    expect(Object.values(t.statuses())).toEqual(['done', 'done', 'done', 'done', 'done']);
+  });
+
+  it('lets a join started first finish, then converts every video', () => {
+    join();
+    convert();
+    expect(encodes()).toEqual(['join']);
+    expect(detail('a.mp4')).toBe(WAIT_FOR_JOIN);
+    expect(detail('b.mp4')).toBeUndefined();
+    expect(waiting('video')).toBe(WAIT_FOR_JOIN);
+    expect(waiting('video-join')).toBeUndefined();
+
+    finishEncode();
+    expect(encodes()).toEqual(['a.mp4']);
+    // The row has started: it no longer says it waits.
+    expect(t.byName('a.mp4')).toMatchObject({ status: 'processing', detail: undefined });
+    expect(waiting('video')).toBeUndefined();
+    finishEncode();
+    expect(encodes()).toEqual(['b.mp4']);
+  });
+
+  it('moves the sentence to the next row when the row in line is removed', () => {
+    join();
+    convert();
+    t.manager.remove('video', [t.byName('a.mp4').id]);
+    expect(detail('b.mp4')).toBe(WAIT_FOR_JOIN);
+    expect(detail('c.mp4')).toBeUndefined();
+  });
+
+  it('says nothing while a batch only waits for a free worker', async () => {
+    t.runner.size = 1;
+    await t.manager.addInputs('images', files('p.jpg'), []);
+    t.start();
+    join();
+    convert();
+    expect(encodes()).toEqual([]);
+    expect(detail('a.mp4')).toBeUndefined();
+    expect(waiting('video')).toBeUndefined();
+    expect(waiting('video-join')).toBeUndefined();
+
+    t.runner.finish(done(), (task) => task.toolId === 'images');
+    // The join was waiting first, so it goes first.
+    expect(encodes()).toEqual(['join']);
+    expect(waiting('video')).toBe(WAIT_FOR_JOIN);
+    expect(detail('a.mp4')).toBe(WAIT_FOR_JOIN);
+  });
+
+  it('starts the join once a paused conversion has finished its video', () => {
+    convert();
+    join();
+    t.manager.pause('video');
+    expect(t.phase('video')).toBe('pausing');
+    expect(waiting('video-join')).toBe(WAIT_FOR_CONVERT);
+
+    finishEncode();
+    expect(t.phase('video')).toBe('paused');
+    expect(encodes()).toEqual(['join']);
+    // Paused rows wait for Resume, not for the join.
+    expect(detail('b.mp4')).toBeUndefined();
+    expect(waiting('video')).toBeUndefined();
+
+    t.manager.resume('video');
+    expect(t.phase('video')).toBe('running');
+    expect(detail('b.mp4')).toBe(WAIT_FOR_JOIN);
+    finishEncode();
+    expect(encodes()).toEqual(['b.mp4']);
+    expect(detail('b.mp4')).toBeUndefined();
+  });
+
+  it('pausing a waiting conversion clears its wait and gives up its turn', () => {
+    join();
+    convert();
+    t.manager.pause('video');
+    expect(t.phase('video')).toBe('paused');
+    expect(detail('a.mp4')).toBeUndefined();
+    expect(waiting('video')).toBeUndefined();
+
+    finishEncode(); // the join
+    expect(encodes()).toEqual([]);
+    t.manager.resume('video');
+    expect(encodes()).toEqual(['a.mp4']);
+  });
+
+  it('cancelling a waiting join removes its wait, and the conversion carries on', () => {
+    convert();
+    join();
+    t.manager.cancel('video-join');
+    expect(t.phase('video-join')).toBe('idle');
+    expect(waiting('video-join')).toBeUndefined();
+
+    finishEncode();
+    expect(encodes()).toEqual(['b.mp4']);
+    expect(t.statuses()).toMatchObject({ 'x.mov': 'queued', 'y.mov': 'queued' });
+    expect(detail('b.mp4')).toBeUndefined();
+  });
+
+  it('cancelling a waiting conversion clears its row', () => {
+    join();
+    convert();
+    expect(detail('a.mp4')).toBe(WAIT_FOR_JOIN);
+    t.manager.cancel('video');
+    expect(detail('a.mp4')).toBeUndefined();
+    expect(waiting('video')).toBeUndefined();
+    finishEncode();
+    expect(encodes()).toEqual([]);
+  });
+
+  it('starts the join only once a cancelled video has really stopped', () => {
+    convert();
+    join();
+    t.manager.cancel('video');
+    // The aborted encode still uses the processor until it has stopped.
+    expect(t.runner.inFlight.find((entry) => isEncode(entry.task))?.aborted).toBe(true);
+    expect(waiting('video-join')).toBe(WAIT_FOR_CONVERT);
+
+    finishEncode(CANCELLED);
+    expect(encodes()).toEqual(['join']);
+    expect(waiting('video-join')).toBeUndefined();
+    expect(t.statuses()).toMatchObject({ 'a.mp4': 'queued', 'b.mp4': 'queued' });
+    expect(detail('a.mp4')).toBeUndefined();
+  });
+
+  it('removing every clip of a waiting join ends its wait', () => {
+    convert();
+    join();
+    t.manager.remove('video-join', [t.byName('x.mov').id, t.byName('y.mov').id]);
+    expect(t.phase('video-join')).toBe('idle');
+    expect(waiting('video-join')).toBeUndefined();
+    finishEncode();
+    expect(encodes()).toEqual(['b.mp4']);
+  });
+
+  it('carries on converting when the join it gave way to cannot be named', () => {
+    convert();
+    // The joined file exists and must not be replaced: the join stops when its turn comes.
+    t.disk.add(win('C:\\in\\output\\joined.mp4'));
+    join({ collision: 'skip' });
+    expect(waiting('video-join')).toBe(WAIT_FOR_CONVERT);
+
+    finishEncode();
+    expect(t.batches.get('video-join')).toMatchObject({ phase: 'idle' });
+    expect(t.batches.get('video-join')?.error).toBeTruthy();
+    expect(waiting('video-join')).toBeUndefined();
+    expect(encodes()).toEqual(['b.mp4']);
+  });
+
+  it('leaves other tools their workers', async () => {
+    t.runner.size = 4;
+    await t.manager.addInputs('images', files('p.jpg', 'q.jpg', 'r.jpg', 's.jpg'), []);
+    convert();
+    join();
+    t.start();
+    const images = () => t.runner.inFlight.filter((entry) => entry.task.toolId === 'images');
+    expect(encodes()).toEqual(['a.mp4']);
+    expect(images()).toHaveLength(3);
+    expect(waiting('images')).toBeUndefined();
+
+    t.runner.finish(done(), (task) => task.toolId === 'images');
+    expect(images()).toHaveLength(3);
+    expect(t.statuses()['s.jpg']).toBe('processing');
+    expect(['p.jpg', 'q.jpg', 'r.jpg', 's.jpg'].map(detail)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(encodes()).toEqual(['a.mp4']);
+  });
+});
+
 describe('output safety', () => {
   it('gives same-named inputs distinct outputs within one batch', async () => {
     await t.manager.addInputs('images', files('a.png', 'a.jpg'), []);
@@ -482,6 +748,91 @@ describe('combining into one output', () => {
     t.manager.remove('images-to-pdf', [first.id]);
     expect(t.jobs.has(first.id)).toBe(true);
     expect(t.runner.inFlight[0]!.aborted).toBe(false);
+  });
+});
+
+describe('archives', () => {
+  it('zips any kind of file, keeping the folders they were found in', async () => {
+    const [notes, tool, bare] = files('Trip\\notes.txt', 'setup.exe', 'README');
+    t.relDirs.set(notes!, 'Trip');
+    const result = await t.manager.addInputs('archive-create', [notes!, tool!, bare!], []);
+    expect(result).toMatchObject({ added: 3, unsupported: 0 });
+
+    const options = { ...archiveCreateManifest.defaults, fileName: 'backup' };
+    expect(t.manager.start('archive-create', options, DEFAULT_OUTPUT_RULES)).toEqual({ ok: true });
+    const task = t.runner.inFlight[0]!.task;
+    expect(task).toMatchObject({
+      kind: 'aggregate',
+      outputPath: 'C:\\in\\Trip\\output\\backup.zip',
+    });
+    expect(task.kind === 'aggregate' && task.inputs.map((i) => [i.inputPath, i.relDir])).toEqual([
+      [notes, 'Trip'],
+      [tool, ''],
+      [bare, ''],
+    ]);
+  });
+
+  it('shows on its own row why a file has another name in the ZIP', async () => {
+    // Two folders: the same name in one folder is the same file on Windows.
+    await t.manager.addInputs('archive-create', files('x\\a.txt', 'y\\A.TXT'), []);
+    t.manager.start('archive-create', archiveCreateManifest.defaults, DEFAULT_OUTPUT_RULES);
+    const second = t.byName('A.TXT');
+    t.runner.finish({
+      status: 'done',
+      outputBytes: 10,
+      notes: [{ jobId: second.id, detail: 'Numbered.' }],
+    });
+    expect(t.byName('A.TXT')).toMatchObject({ status: 'done', detail: 'Numbered.' });
+    expect(t.byName('a.txt').detail).toBeUndefined();
+  });
+
+  it('unpacks a compressed tar into a folder named without both extensions', async () => {
+    await t.manager.addInputs('archive-extract', files('photos.tar.gz', 'notes.txt'), []);
+    expect(t.statuses()).toEqual({ 'photos.tar.gz': 'queued' });
+    expect(t.manager.start('archive-extract', {}, DEFAULT_OUTPUT_RULES)).toEqual({ ok: true });
+    expect(t.runner.inFlight[0]!.task).toMatchObject({
+      kind: 'single',
+      outputPath: 'C:\\in\\output\\photos',
+    });
+  });
+});
+
+describe('a file or a folder as the output', () => {
+  const options = pdfToImagesManifest.defaults;
+
+  it('keeps both names free, and records the folder only when that was written', async () => {
+    await t.manager.addInputs('pdf-to-images', files('one.pdf', 'many.pdf'), []);
+    t.disk.add(win('C:\\in\\output\\many'));
+    expect(t.manager.start('pdf-to-images', options, DEFAULT_OUTPUT_RULES)).toEqual({ ok: true });
+    // A folder already named like the second output pushes it to a number.
+    expect(t.runner.inFlight.map((entry) => entry.task.outputPath)).toEqual([
+      'C:\\in\\output\\one.png',
+      'C:\\in\\output\\many (1).png',
+    ]);
+
+    t.runner.finish({ status: 'done', outputBytes: 10 });
+    t.runner.finish({ status: 'done', outputBytes: 30, outputPath: 'C:\\in\\output\\many (1)' });
+    expect(t.byName('one.pdf').outputPath).toBe('C:\\in\\output\\one.png');
+    expect(t.byName('many.pdf').outputPath).toBe('C:\\in\\output\\many (1)');
+  });
+
+  it('ignores any other path a worker sends back', async () => {
+    await t.manager.addInputs('pdf-to-images', files('a.pdf'), []);
+    t.manager.start('pdf-to-images', options, DEFAULT_OUTPUT_RULES);
+    t.runner.finish({ status: 'done', outputBytes: 10, outputPath: 'C:\\Windows' });
+    expect(t.byName('a.pdf').outputPath).toBe('C:\\in\\output\\a.png');
+  });
+
+  it('frees both names, and removes the partial, when a run fails', async () => {
+    // Two files of one name, sent to one folder, one at a time.
+    await t.manager.addInputs('pdf-to-images', files('x\\a.pdf', 'y\\a.pdf'), []);
+    t.runner.size = 1;
+    const rules = { ...DEFAULT_OUTPUT_RULES, mode: 'folder', folder: 'D:\\out' } as const;
+    t.manager.start('pdf-to-images', options, rules);
+    expect(t.runner.inFlight[0]!.task.outputPath).toBe('D:\\out\\a.png');
+    t.runner.finish({ status: 'failed', code: 'read-error', detail: 'Damaged.' });
+    expect(t.removed).toEqual([partialPathFor('D:\\out\\a.png')]);
+    expect(t.runner.inFlight[0]!.task.outputPath).toBe('D:\\out\\a.png');
   });
 });
 

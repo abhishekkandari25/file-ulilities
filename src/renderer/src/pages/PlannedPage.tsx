@@ -9,17 +9,7 @@ interface Planned {
   note?: string;
 }
 
-const PLANNED: Partial<Record<PageId, Planned>> = {
-  audio: {
-    title: 'Audio',
-    subtitle: 'Trim, convert and normalise MP3, AAC/M4A, WAV and OGG/Opus in bulk.',
-    points: [
-      'Trim by start and end time, convert formats, choose a bitrate.',
-      'Optional loudness normalisation.',
-      'Runs on ffmpeg, which is installed separately from the Add-Ons page.',
-    ],
-  },
-};
+const PLANNED: Partial<Record<PageId, Planned>> = {};
 
 /** Placeholder for a tool whose engine has not been built yet. */
 export function PlannedPage({ page, icon: Icon }: { page: PageId; icon: LucideIcon }) {

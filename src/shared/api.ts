@@ -1,6 +1,8 @@
 import type { AddonId, AddonResult, AddonState } from './addons';
+import type { DataImportResult, DataItemUpdate, DataPackId, DataPackState } from './data-packs';
 import type { LinkKey } from './channels';
 import type { AddResult, BatchState, JobsUpdate, Snapshot, SortMode, StartResult } from './jobs';
+import type { MonitorLevel, MonitorSnapshot } from './monitor';
 import type { OutputRules } from './output-rules';
 import type { Settings, SettingsPatch } from './settings';
 import type { ToolId } from './tools/types';
@@ -103,6 +105,19 @@ export interface Api {
     useFound(id: AddonId): Promise<AddonResult>;
     remove(id: AddonId): Promise<AddonResult>;
     reveal(id: AddonId): Promise<boolean>;
+    /**
+     * Data add-ons: files a tool reads, offered one by one (the languages text
+     * can be read in). The window names a pack and an item's code, nothing else.
+     */
+    data: {
+      list(): Promise<DataPackState[]>;
+      /** Fetches the pinned file of one item. */
+      download(pack: DataPackId, item: string): Promise<AddonResult>;
+      cancel(pack: DataPackId, item: string): Promise<void>;
+      /** Opens a picker for files fetched elsewhere, several at once, then installs them. */
+      importFiles(pack: DataPackId): Promise<DataImportResult>;
+      remove(pack: DataPackId, item: string): Promise<AddonResult>;
+    };
   };
 
   settings: {
@@ -127,9 +142,20 @@ export interface Api {
     openLink(key: LinkKey): Promise<void>;
   };
 
+  /**
+   * How much of the computer the app is using. Readings are taken only while
+   * the window asks for them and can be seen, kept in memory for a minute, and
+   * never stored or sent anywhere. They arrive through `on.monitorSnapshot`.
+   */
+  monitor: {
+    watch(level: MonitorLevel): Promise<void>;
+  };
+
   on: {
     jobsUpdate(listener: (update: JobsUpdate) => void): () => void;
     batchState(listener: (state: BatchState) => void): () => void;
     addonState(listener: (state: AddonState) => void): () => void;
+    dataItem(listener: (update: DataItemUpdate) => void): () => void;
+    monitorSnapshot(listener: (snapshot: MonitorSnapshot) => void): () => void;
   };
 }

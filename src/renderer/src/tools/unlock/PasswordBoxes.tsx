@@ -1,9 +1,10 @@
 import { Plus, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { MAX_SECRET_LENGTH, MAX_SECRETS } from '@shared/secrets';
+import type { ToolId } from '@shared/tools';
 import { Button, Checkbox, cx, IconButton } from '../../components/ui';
 import { useQueueStore } from '../../store/queue';
-import { useUnlockSession } from './session';
+import type { PasswordSessionStore } from './session';
 
 interface Focus {
   index: number;
@@ -20,11 +21,27 @@ interface Focus {
  * go wrong without being seen (Caps Lock, a space picked up by a paste) are
  * pointed out instead, with a one-click fix.
  */
-export function PasswordBoxes({ onSubmit }: { onSubmit(): void }) {
-  const boxes = useUnlockSession((state) => state.boxes);
-  const show = useUnlockSession((state) => state.show);
-  const { setBox, addBox, removeBox, fill, setShow } = useUnlockSession.getState();
-  const phase = useQueueStore((state) => state.tools.unlock.batch.phase);
+export function PasswordBoxes({
+  session,
+  toolId,
+  onSubmit,
+  autoFocus = true,
+  placeholder = 'Type the password',
+}: {
+  /** The tool's own passwords. */
+  session: PasswordSessionStore;
+  /** The tool whose rows are watched, to put the caret back after a run. */
+  toolId: ToolId;
+  onSubmit(): void;
+  /** Put the caret in the first box on arrival: where a password is the first thing to type. */
+  autoFocus?: boolean;
+  /** What the first box says while empty. */
+  placeholder?: string;
+}) {
+  const boxes = session((state) => state.boxes);
+  const show = session((state) => state.show);
+  const { setBox, addBox, removeBox, fill, setShow } = session.getState();
+  const phase = useQueueStore((state) => state.tools[toolId].batch.phase);
 
   const inputs = useRef<Array<HTMLInputElement | null>>([]);
   const [capsLock, setCapsLock] = useState(false);
@@ -47,9 +64,11 @@ export function PasswordBoxes({ onSubmit }: { onSubmit(): void }) {
   });
   // Arriving on the page: the password is the first thing to type.
   useEffect(() => {
-    const empty = useUnlockSession.getState().boxes.indexOf('');
+    if (!autoFocus) return;
+    const empty = session.getState().boxes.indexOf('');
     if (empty >= 0) setFocus({ index: empty, select: false });
-  }, []);
+    // Both are fixed for the page's life, so this runs once, on arrival.
+  }, [autoFocus, session]);
 
   // When a batch ends with files still locked, put the caret where the next
   // password goes, so the user can simply type it and press Enter.
@@ -60,7 +79,7 @@ export function PasswordBoxes({ onSubmit }: { onSubmit(): void }) {
     wasActive.current = active;
     if (!ended) return;
 
-    const queue = useQueueStore.getState().tools.unlock;
+    const queue = useQueueStore.getState().tools[toolId];
     let locked = 0;
     let unlocked = 0;
     for (const id of queue.order) {
@@ -70,7 +89,7 @@ export function PasswordBoxes({ onSubmit }: { onSubmit(): void }) {
     }
     if (locked === 0) return;
 
-    const current = useUnlockSession.getState().boxes;
+    const current = session.getState().boxes;
     const empty = current.indexOf('');
     if (empty >= 0) {
       setFocus({ index: empty, select: false });
@@ -80,7 +99,7 @@ export function PasswordBoxes({ onSubmit }: { onSubmit(): void }) {
     } else {
       setFocus({ index: current.length - 1, select: true });
     }
-  }, [phase, addBox]);
+  }, [phase, addBox, session, toolId]);
 
   const add = (): void => {
     const empty = boxes.indexOf('');
@@ -135,7 +154,7 @@ export function PasswordBoxes({ onSubmit }: { onSubmit(): void }) {
               }}
               type={show ? 'text' : 'password'}
               aria-label={many ? `Password ${index + 1}` : 'Password'}
-              placeholder={index === 0 ? 'Type the password' : 'Another password'}
+              placeholder={index === 0 ? placeholder : 'Another password'}
               value={box}
               maxLength={MAX_SECRET_LENGTH}
               autoComplete="off"

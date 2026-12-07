@@ -4,12 +4,15 @@ import type { Outcome } from '@shared/engine-protocol';
 import {
   codecOfFormat,
   containerOfExt,
+  containerOfFormat,
   describeFfmpegFeatures,
+  FFMPEG_FEATURES,
   formatClock,
   formatUnavailable,
   missingFeatures,
   parseClock,
   parseFfmpegFeatures,
+  preferredSound,
   soundCaveat,
   videoManifest,
   videoOutputExt,
@@ -52,6 +55,7 @@ const video = (over: Partial<VideoStream> = {}): VideoStream => ({
   transfer: null,
   primaries: null,
   matrix: null,
+  extradataHash: null,
   ...over,
 });
 
@@ -61,6 +65,9 @@ const sound = (over: Partial<AudioStream> = {}): AudioStream => ({
   channels: 2,
   bitRate: 192_000,
   language: null,
+  sampleRate: 48_000,
+  layout: 'stereo',
+  extradataHash: null,
   ...over,
 });
 
@@ -103,9 +110,9 @@ function refusal(
   return result.outcome;
 }
 
-/** A copy of ffmpeg with everything the tool uses but `names`. */
+/** A copy of ffmpeg with everything the tools use but `names`. */
 const lacking = (...names: string[]): string[] =>
-  VIDEO_FEATURES.filter((name) => !names.includes(name));
+  FFMPEG_FEATURES.filter((name) => !names.includes(name));
 
 const HDR_STREAM: Partial<VideoStream> = {
   codec: 'hevc',
@@ -192,6 +199,36 @@ describe('reading ffprobe', () => {
       subtitles: [{ index: 4, language: 'fra' }],
     });
     expect(info!.video!.fps).toBeCloseTo(29.97, 2);
+  });
+
+  it('reads the sound’s rate and layout and each codec’s settings checksum', () => {
+    const info = parseProbe(
+      probeJson([
+        {
+          index: 0,
+          codec_type: 'video',
+          codec_name: 'h264',
+          width: 640,
+          height: 360,
+          extradata_hash: 'CRC32:2605ec9a',
+        },
+        {
+          index: 1,
+          codec_type: 'audio',
+          codec_name: 'aac',
+          channels: 1,
+          sample_rate: '44100',
+          channel_layout: 'mono',
+          extradata_hash: 'CRC32:528e4ebb',
+        },
+        { index: 2, codec_type: 'audio', codec_name: 'pcm_s16le', channels: 2 },
+      ]),
+    );
+    expect(info!.video!.extradataHash).toBe('CRC32:2605ec9a');
+    expect(info!.audio).toMatchObject([
+      { sampleRate: 44_100, layout: 'mono', extradataHash: 'CRC32:528e4ebb' },
+      { sampleRate: null, layout: null, extradataHash: null },
+    ]);
   });
 
   it('skips a cover picture and takes the real video after it', () => {
@@ -853,6 +890,176 @@ describe('planning a copy', () => {
   });
 });
 
+describe('MOV and MKV', () => {
+  const input = 'C:\\videos\\holiday clip.mp4';
+  const output = 'D:\\out\\holiday clip.partial';
+
+  it('writes MOV with H.264 or H.265 and AAC, the index at the front, H.265 tagged hvc1', () => {
+    const h264 = plan(media({ audio: [sound({ bitRate: null })] }), {
+      format: 'mov-h264',
+      audio: 'smaller',
+    });
+    expect(h264).toMatchObject({
+      container: 'mov',
+      video: { mode: 'encode', codec: 'h264' },
+      audio: { mode: 'encode', codec: 'aac' },
+    });
+    const args = buildArgs(h264, input, output);
+    expect(after(args, '-c:v')).toBe('libx264');
+    expect(after(args, '-c:a')).toBe('aac');
+    expect(after(args, '-movflags')).toBe('+faststart');
+    expect(args).not.toContain('-tag:v');
+    expect(args.slice(-3)).toEqual(['-f', 'mov', `file:${resolve(output)}`]);
+
+    const h265 = buildArgs(plan(media(), { format: 'mov-h265' }), input, output);
+    expect(after(h265, '-c:v')).toBe('libx265');
+    expect(after(h265, '-tag:v')).toBe('hvc1');
+    expect(after(h265, '-movflags')).toBe('+faststart');
+  });
+
+  it('writes MKV with AAC beside H.264 and H.265, and Opus beside VP9 and AV1', () => {
+    const surround = media({ audio: [sound({ channels: 6, bitRate: null, layout: '5.1' })] });
+    const cases = [
+      ['mkv-h264', 'h264', 'aac', 'libx264'],
+      ['mkv-h265', 'hevc', 'aac', 'libx265'],
+      ['mkv-av1', 'av1', 'opus', 'libsvtav1'],
+      ['mkv-vp9', 'vp9', 'opus', 'libvpx-vp9'],
+    ] as const;
+    for (const [format, codec, soundCodec, encoder] of cases) {
+      const p = plan(surround, { format, audio: 'smaller' });
+      expect(p).toMatchObject({
+        container: 'mkv',
+        video: { codec },
+        audio: { mode: 'encode', codec: soundCodec, downmix: [soundCodec === 'opus'] },
+      });
+      const args = buildArgs(p, input, output);
+      expect(after(args, '-c:v')).toBe(encoder);
+      expect(args).not.toContain('-movflags');
+      expect(args).not.toContain('-tag:v');
+      expect(args.at(-2)).toBe('matroska');
+    }
+  });
+
+  it('strips location and the rest of the metadata from both', () => {
+    for (const format of ['mov-h264', 'mkv-h265'] as const) {
+      const args = buildArgs(
+        plan(media({ audio: [sound({ language: 'eng' })] }), { format }),
+        input,
+        output,
+      );
+      expect(after(args, '-map_metadata')).toBe('-1');
+      expect(after(args, '-metadata:s:a:0')).toBe('language=eng');
+      expect(args).toContain('-dn');
+    }
+  });
+
+  it('copies into MKV whatever the file has, and into MOV only what MOV holds', () => {
+    const mpeg2 = media({
+      video: video({ codec: 'mpeg2video' }),
+      audio: [sound({ codec: 'mp2' })],
+    });
+    expect(plan(mpeg2, { format: 'mkv-h264', quality: 'copy' }, '.mpg')).toMatchObject({
+      container: 'mkv',
+      video: { mode: 'copy', codec: 'mpeg2video' },
+      audio: { mode: 'copy' },
+      summary: 'Copied without re-encoding.',
+    });
+
+    const vp9 = plan(
+      media({ video: video({ codec: 'vp9' }), audio: [sound({ codec: 'opus' })] }),
+      { format: 'mov-h264', quality: 'copy' },
+      '.webm',
+    );
+    expect(vp9).toMatchObject({ video: { mode: 'encode', codec: 'h264' } });
+    expect(vp9.notes[0]).toBe(
+      'Its VP9 video cannot go into MOV as it is, so it was re-encoded at high quality.',
+    );
+
+    const hevc = plan(
+      media({ video: video({ codec: 'hevc' }) }),
+      { format: 'mov-h265', quality: 'copy' },
+      '.mkv',
+    );
+    expect(hevc.video).toEqual({ mode: 'copy', codec: 'hevc', tag: 'hvc1' });
+  });
+
+  it('gives MKV the other sound when this ffmpeg lacks the usual one', () => {
+    const noOpus = plan(
+      media(),
+      { format: 'mkv-vp9', audio: 'smaller' },
+      '.mp4',
+      MIB,
+      lacking('libopus'),
+    );
+    expect(noOpus.audio).toMatchObject({ mode: 'encode', codec: 'aac' });
+    expect(noOpus.notes).toContain(
+      'Sound made as AAC: this copy of ffmpeg cannot write Opus (it has no libopus).',
+    );
+
+    const noAac = plan(
+      media(),
+      { format: 'mkv-h264', audio: 'smaller' },
+      '.mp4',
+      MIB,
+      lacking('aac'),
+    );
+    expect(noAac.audio).toMatchObject({ mode: 'encode', codec: 'opus' });
+    expect(noAac.notes).toContain(
+      'Sound made as Opus: this copy of ffmpeg cannot write AAC (it has no aac).',
+    );
+
+    // Sound that is copied needs neither, and gets no note.
+    const kept = plan(media(), { format: 'mkv-vp9' }, '.mp4', MIB, lacking('libopus'));
+    expect(kept.audio.mode).toBe('copy');
+    expect(kept.notes).toEqual([]);
+
+    expect(
+      refusal(
+        media(),
+        { format: 'mkv-h264', audio: 'smaller' },
+        '.mp4',
+        MIB,
+        lacking('aac', 'libopus'),
+      ),
+    ).toEqual({
+      status: 'failed',
+      code: 'encoder-missing',
+      detail:
+        'This copy of ffmpeg cannot write AAC or Opus sound (it has neither aac nor libopus). Set Sound to Remove.',
+    });
+  });
+
+  it('greys out a MOV or MKV format whose encoder is missing, and warns about sound', () => {
+    expect(formatUnavailable('mov-h265', lacking('libx265'))).toBe(
+      'This copy of ffmpeg cannot write H.265 (it has no libx265). Choose another format.',
+    );
+    expect(formatUnavailable('mkv-vp9', lacking('libvpx-vp9'))).toMatch(/cannot write VP9/);
+    expect(formatUnavailable('mkv-av1', lacking('libx265'))).toBeNull();
+    expect(formatUnavailable('mov-h264', null)).toBeNull();
+
+    expect(soundCaveat({ format: 'mkv-vp9', audio: 'keep' }, lacking('libopus'))).toBeNull();
+    expect(soundCaveat({ format: 'mkv-h264', audio: 'keep' }, lacking('aac'))).toBeNull();
+    expect(soundCaveat({ format: 'mkv-h264', audio: 'keep' }, lacking('aac', 'libopus'))).toMatch(
+      /cannot write AAC or Opus sound, so MKV can only copy/,
+    );
+    expect(soundCaveat({ format: 'mov-h264', audio: 'smaller' }, lacking('aac'))).toMatch(
+      /sound MOV cannot hold/,
+    );
+  });
+
+  it('names the copy .mov or .mkv and knows each format’s codec and container', () => {
+    expect(videoOutputExt('.mp4', 'mov-h265')).toBe('.mov');
+    expect(videoOutputExt('.avi', 'mkv-av1')).toBe('.mkv');
+    expect(codecOfFormat('mov-h264')).toBe('h264');
+    expect(codecOfFormat('mkv-h265')).toBe('hevc');
+    expect(codecOfFormat('mkv-vp9')).toBe('vp9');
+    expect(containerOfFormat('mkv-vp9')).toBe('mkv');
+    expect(containerOfFormat('webm-av1')).toBe('webm');
+    expect(preferredSound('mkv', 'vp8')).toBe('opus');
+    expect(preferredSound('mov', 'h264')).toBe('aac');
+  });
+});
+
 describe('the ffmpeg command line', () => {
   const input = 'C:\\videos\\holiday clip.mov';
   const output = 'D:\\out\\holiday clip.mp4.partial';
@@ -1127,6 +1334,7 @@ describe('what a copy of ffmpeg can do', () => {
     ' V....D libvpx-vp9           libvpx VP9 (codec vp9)',
     ' A....D aac                  AAC (Advanced Audio Coding)',
     ' A....D libopus              libopus Opus (codec opus)',
+    ' A....D libmp3lame           libmp3lame MP3 (MPEG audio layer 3) (codec mp3)',
   ].join('\r\n');
   const FILTERS = [
     'Filters:',
@@ -1140,7 +1348,7 @@ describe('what a copy of ffmpeg can do', () => {
     ' ..C zscale            V->V       Apply resizing, colorspace and bit depth conversion.',
   ].join('\n');
 
-  it('reads the encoders and filters the tool uses, and nothing else', () => {
+  it('reads the encoders and filters the tools use, and nothing else', () => {
     // libx264rgb is not libx264.
     expect(parseFfmpegFeatures([ENCODERS, FILTERS])).toEqual([
       'libx265',
@@ -1150,6 +1358,7 @@ describe('what a copy of ffmpeg can do', () => {
       'libopus',
       'zscale',
       'tonemap',
+      'libmp3lame',
     ]);
     expect(parseFfmpegFeatures([ENCODERS, 'Filters:\n ... nullsink   V->|  Do nothing.'])).toEqual([
       'libx265',
@@ -1157,6 +1366,7 @@ describe('what a copy of ffmpeg can do', () => {
       'libvpx-vp9',
       'aac',
       'libopus',
+      'libmp3lame',
     ]);
   });
 
@@ -1193,10 +1403,11 @@ describe('what a copy of ffmpeg can do', () => {
   });
 
   it('describes a copy in the tool’s terms', () => {
-    expect(describeFfmpegFeatures(VIDEO_FEATURES)).toEqual({
-      can: ['H.264', 'H.265', 'AV1', 'VP9', 'AAC sound', 'Opus sound', 'HDR video as H.264'],
+    expect(describeFfmpegFeatures(FFMPEG_FEATURES)).toEqual({
+      can: ['H.264', 'H.265', 'AV1', 'VP9', 'AAC sound', 'Opus sound', 'HDR video as H.264', 'MP3'],
       cannot: [],
     });
+    expect(describeFfmpegFeatures(VIDEO_FEATURES).cannot).toEqual(['MP3 (no libmp3lame)']);
     // Homebrew's plain ffmpeg.
     expect(describeFfmpegFeatures(lacking('zscale')).cannot).toEqual([
       'HDR video as H.264 (no zscale)',

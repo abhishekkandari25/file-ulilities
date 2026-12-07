@@ -96,7 +96,7 @@ test('the Add-Ons page offers 7-Zip beside ffmpeg, and installs it from a file',
   await expect(card()).toBeVisible();
   await expect(page.getByTestId('addon-ffmpeg')).toBeVisible();
   await expect(card()).toContainText('Archive engine (7-Zip)');
-  await expect(card()).toContainText('Opens RAR and 7z archives.');
+  await expect(card()).toContainText('Opens RAR, 7z and other archives.');
   await expect(card().getByTestId('addon-status')).toHaveText('Not installed');
   await page.screenshot({ path: test.info().outputPath('archives-2-add-ons.png') });
 

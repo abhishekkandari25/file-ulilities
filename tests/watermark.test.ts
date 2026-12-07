@@ -590,6 +590,47 @@ describe('pictures', () => {
     }
   });
 
+  it('keeps the colour of the text on an animation whose own colours have none like it', async () => {
+    // A GIF is saved with a palette of at most 256 colours. If the copy took
+    // the original's palette (blues and greens only), red text would come out
+    // in the nearest blue or green. Drawing the text makes sharp choose a new
+    // palette; this would catch a version of sharp that stopped doing so.
+    const gif = join(dir, 'blue-green.gif');
+    const [width, height] = [256, 120];
+    const strip = Buffer.alloc(width * height * 2 * 3);
+    for (let frame = 0; frame < 2; frame += 1) {
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = ((frame * height + y) * width + x) * 3;
+          strip[i + 1] = (x + frame * 40) & 255;
+          strip[i + 2] = (y * 2) & 255;
+        }
+      }
+    }
+    await sharp(strip, { raw: { width, height: height * 2, channels: 3, pageHeight: height } })
+      .gif({ colours: 256 })
+      .toFile(gif);
+
+    const { outcome, outputPath } = await watermark(gif, {
+      color: 'red',
+      opacity: 'strong',
+      position: 'across',
+    });
+    expect(outcome).toMatchObject({ status: 'done' });
+    const frames = await pixels(outputPath, true);
+    for (let frame = 0; frame < 2; frame += 1) {
+      let red = 0;
+      for (let y = frame * height; y < (frame + 1) * height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = (y * width + x) * 4;
+          const [r, g, b] = [frames.data[i]!, frames.data[i + 1]!, frames.data[i + 2]!];
+          if (r > 150 && r > g + 60 && r > b + 60) red += 1;
+        }
+      }
+      expect(red).toBeGreaterThan(100);
+    }
+  });
+
   it('skips a picture with pages it could not keep', async () => {
     const pages = join(dir, 'pages.tif');
     await sharp(Buffer.alloc(100 * 300 * 3, 255), {

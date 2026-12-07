@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '@shared/settings';
+import { Args } from '../src/main/ipc/schemas';
 import { SettingsStore } from '../src/main/settings';
 
 let dir: string;
@@ -48,6 +49,26 @@ describe('SettingsStore', () => {
 
     const reloaded = new SettingsStore(file);
     expect((await reloaded.load()).theme).toBe('dark');
+  });
+
+  it('loads a file from before the pickers remembered a folder, and then remembers one', async () => {
+    const file = join(dir, 'd.json');
+    const { lastFolder: _absent, ...older } = { ...DEFAULT_SETTINGS, theme: 'dark' as const };
+    await writeFile(file, JSON.stringify(older));
+    const store = new SettingsStore(file);
+    expect(await store.load()).toEqual({ ...DEFAULT_SETTINGS, theme: 'dark', lastFolder: null });
+
+    await store.update({ lastFolder: join(dir, 'Photos') });
+    const reloaded = new SettingsStore(file);
+    expect((await reloaded.load()).lastFolder).toBe(join(dir, 'Photos'));
+    expect((await reloaded.load()).theme).toBe('dark');
+  });
+
+  it('does not let the window choose where the pickers open', () => {
+    expect(Args.settingsSet.safeParse([{ theme: 'light' }]).success).toBe(true);
+    expect(Args.settingsSet.safeParse([{ lastFolder: join(dir, 'elsewhere') }]).success).toBe(
+      false,
+    );
   });
 
   it('settles even when the file cannot be written, so quitting never waits for ever', async () => {

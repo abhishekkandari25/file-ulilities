@@ -1,5 +1,5 @@
 import nodePath from 'node:path';
-import type { OutputRules } from '@shared/output-rules';
+import { folderPathFor, type OutputRules } from '@shared/output-rules';
 
 export interface PlanInput {
   inputPath: string;
@@ -11,6 +11,11 @@ export interface PlanInput {
   baseName?: string;
   /** The output is a folder of files rather than one file. */
   folder?: boolean;
+  /**
+   * The output is a file, or a folder named like it without its extension
+   * (`folderPathFor`); only the processor knows which. Both must be free.
+   */
+  fileOrFolder?: boolean;
   rules: OutputRules;
   platform: NodeJS.Platform;
   /** Does this path exist on disk? */
@@ -61,12 +66,20 @@ export function planOutputPath(input: PlanInput): PlanResult {
   const candidate = (n: number): string =>
     p.join(dir, n === 0 ? `${name}${input.ext}` : `${name} (${n})${input.ext}`);
   const key = (path: string): string => pathKey(path, platform);
+  // Every path a candidate may end up as: itself, and its folder twin.
+  const variants = (path: string): string[] =>
+    input.fileOrFolder ? [path, folderPathFor(path)] : [path];
+  const anyOf = (path: string, test: (variant: string) => boolean): boolean =>
+    variants(path).some(test);
 
   const firstNumbered = (): PlanResult => {
     for (let n = 1; n <= MAX_NUMBERED; n += 1) {
       const path = candidate(n);
-      const k = key(path);
-      if (!input.isInput(k) && !input.isReserved(k) && !input.exists(path)) {
+      if (
+        !anyOf(path, (v) => input.isInput(key(v))) &&
+        !anyOf(path, (v) => input.isReserved(key(v))) &&
+        !anyOf(path, (v) => input.exists(v))
+      ) {
         return { ok: true, path };
       }
     }
@@ -78,9 +91,8 @@ export function planOutputPath(input: PlanInput): PlanResult {
   };
 
   const first = candidate(0);
-  const firstKey = key(first);
 
-  if (input.isInput(firstKey)) {
+  if (anyOf(first, (v) => input.isInput(key(v)))) {
     // The natural output name is an original. Numbering sidesteps it; the
     // other policies must not, and overwriting is never an option.
     if (rules.collision === 'number') return firstNumbered();
@@ -92,12 +104,13 @@ export function planOutputPath(input: PlanInput): PlanResult {
   }
 
   // Two jobs in one batch must never share an output, whatever the policy.
-  if (input.isReserved(firstKey)) return firstNumbered();
+  if (anyOf(first, (v) => input.isReserved(key(v)))) return firstNumbered();
 
-  if (!input.exists(first)) return { ok: true, path: first };
+  if (!anyOf(first, (v) => input.exists(v))) return { ok: true, path: first };
 
   // A folder is never replaced: whatever is in it may not be the app's.
-  const collision = input.folder && rules.collision === 'overwrite' ? 'number' : rules.collision;
+  const folderTaken = input.folder || (input.fileOrFolder && input.exists(folderPathFor(first)));
+  const collision = folderTaken && rules.collision === 'overwrite' ? 'number' : rules.collision;
   switch (collision) {
     case 'overwrite':
       return { ok: true, path: first };
@@ -105,9 +118,7 @@ export function planOutputPath(input: PlanInput): PlanResult {
       return {
         ok: false,
         code: 'output-exists',
-        detail: input.folder
-          ? 'An output folder already exists.'
-          : 'An output file already exists.',
+        detail: folderTaken ? 'An output folder already exists.' : 'An output file already exists.',
       };
     case 'number':
       return firstNumbered();

@@ -32,6 +32,24 @@ export type ResultCode =
   | 'target-too-small'
   /** This copy of ffmpeg lacks an encoder or filter these settings need. */
   | 'encoder-missing'
+  // Audio
+  /** A video with no sound in it: there is nothing to take. */
+  | 'no-sound'
+  // Archives
+  /** An archive that tries to write outside its folder, or lies about its size. */
+  | 'unsafe'
+  // Spreadsheets
+  /** Already in the format asked for, and no cleanup asked for. */
+  | 'nothing-to-do'
+  /** No sheet holds anything. */
+  | 'empty'
+  /** Beyond what the tool reads (size, cells), or what Excel holds (rows, columns). */
+  | 'too-large'
+  // Make searchable
+  /** Every page already has text that can be searched and copied. */
+  | 'already-searchable'
+  /** No text was found to add. */
+  | 'no-text'
   // Any tool that drives a bundled command-line engine
   | 'engine-missing'
   | 'read-error'
@@ -78,10 +96,19 @@ export type BatchPhase = 'idle' | 'running' | 'pausing' | 'paused';
 export interface BatchState {
   toolId: ToolId;
   phase: BatchPhase;
-  /** Aggregate tools: the single combined output of the last successful run. */
-  result?: { outputPath: string; outputBytes: number };
+  /**
+   * Aggregate tools: the single combined output of the last successful run,
+   * with what the tool said about it, if anything ("Joined without re-encoding.").
+   */
+  result?: { outputPath: string; outputBytes: number; detail?: string };
   /** Batch-level error from the last run, if any. */
   error?: string;
+  /**
+   * Why a running batch has nothing started, when the reason is another tool:
+   * it holds a slot the two share (see `ToolManifest.sharesSlot`). For a
+   * per-file tool the next row in line says the same. Gone once this one starts.
+   */
+  waiting?: string;
 }
 
 /** Incremental queue change pushed from main to the renderer. */

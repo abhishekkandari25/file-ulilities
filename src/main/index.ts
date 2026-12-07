@@ -10,6 +10,7 @@ import { binFolderName } from '@shared/platform';
 import type { Settings } from '@shared/settings';
 import engineHostPath from '../engine/host?modulePath';
 import { exec } from '../engine/lib/exec';
+import { DATA_CATALOG, DATA_PACKS, DataPackManager } from './addons/data-packs';
 import { ADDONS, targetFor } from './addons/definitions';
 import { AddonManager } from './addons/manager';
 import { DownloadGate } from './addons/net-gate';
@@ -17,6 +18,7 @@ import { expandInputs } from './files/expand-inputs';
 import { registerIpc } from './ipc/register';
 import { JobManager, type Activity } from './jobs/job-manager';
 import { WorkerPool } from './jobs/worker-pool';
+import { createAppResourceMonitor, type AppResourceMonitor } from './monitor/electron';
 import { SecretVault } from './secrets';
 import { ADDON_MIRROR } from './project';
 import {
@@ -40,10 +42,16 @@ hardenWebContents(policy);
 const binDir = app.isPackaged
   ? join(process.resourcesPath, 'bin')
   : join(app.getAppPath(), 'resources', 'bin', binFolderName(process.platform, process.arch));
+// Data files shipped with the app: the English text-recognition data.
+const tessdataDir = app.isPackaged
+  ? join(process.resourcesPath, 'tessdata')
+  : join(app.getAppPath(), 'resources', 'tessdata');
 
 let mainWindow: BrowserWindow | null = null;
 let jobs: JobManager | null = null;
 let addons: AddonManager | null = null;
+let dataPacks: DataPackManager | null = null;
+let monitor: AppResourceMonitor | null = null;
 let settingsStore: SettingsStore | null = null;
 let quitting = false;
 // Passwords for this session: memory only, gone when the app closes.
@@ -86,6 +94,8 @@ function createWindow(): void {
     },
   });
   mainWindow = win;
+  // Readings are taken only while this window can be seen.
+  monitor?.attach(win);
   win.once('ready-to-show', () => win.show());
   win.on('focus', () => win.flashFrame(false));
   win.on('closed', () => {
@@ -143,6 +153,11 @@ if (!app.requestSingleInstanceLock()) {
       threadsPerWorker: Math.max(1, Math.floor(cores / poolSize)),
       binDir,
     });
+    monitor = createAppResourceMonitor({
+      pool,
+      platform: process.platform,
+      send: (snapshot) => send(CH.evMonitorSnapshot, snapshot),
+    });
 
     jobs = new JobManager({
       runner: pool,
@@ -158,6 +173,7 @@ if (!app.requestSingleInstanceLock()) {
       platform: process.platform,
       secretsFor: (toolId) => secrets.list(toolId),
       programsOf: (id) => addons?.programsOf(id) ?? null,
+      dataOf: (pack) => dataPacks?.filesOf(pack) ?? null,
       onActivity: showActivity,
     });
 
@@ -206,6 +222,39 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
     await addons.init();
+
+    // Data add-ons come from the same mirror, through the same gate and session.
+    const bundledEnglish = join(tessdataDir, 'eng.traineddata');
+    dataPacks = new DataPackManager({
+      root: join(app.getPath('userData'), 'addons', 'data'),
+      definitions: DATA_PACKS,
+      catalog: DATA_CATALOG,
+      mirror: standIn ?? ADDON_MIRROR,
+      bundled: { tessdata: existsSync(bundledEnglish) ? { eng: bundledEnglish } : {} },
+      fetch: (url, signal) =>
+        downloads.fetch(url, { signal, credentials: 'omit', cache: 'no-store' }),
+      openGate: () => gate.enter(),
+      onChange: (update) => send(CH.evDataItem, update),
+      confirmUnverified: async (fileNames) => {
+        const one = fileNames.length === 1;
+        const options = {
+          type: 'warning' as const,
+          buttons: ['Cancel', 'Install anyway'],
+          defaultId: 0,
+          cancelId: 0,
+          message: one
+            ? 'This is not the file this app expects'
+            : 'These are not the files this app expects',
+          detail: `${fileNames.join(', ')} ${one ? 'does' : 'do'} not match the fingerprints this app has. ${one ? 'It' : 'They'} may simply be a different version, but could also have been tampered with. Install ${one ? 'it' : 'them'} only if you trust where ${one ? 'it' : 'they'} came from.`,
+        };
+        const win = mainWindow;
+        const answer = win
+          ? await dialog.showMessageBox(win, options)
+          : await dialog.showMessageBox(options);
+        return answer.response === 1;
+      },
+    });
+    await dataPacks.init();
     // What each add-on can do, asked out of the way of the window opening.
     void addons.refreshFeatures();
 
@@ -214,6 +263,8 @@ if (!app.requestSingleInstanceLock()) {
       settings,
       secrets,
       addons,
+      dataPacks,
+      monitor: monitor.monitor,
       getWindow: () => mainWindow,
       isAppPage: (url) => isAppPageUrl(url, policy),
       applySettings,
@@ -239,6 +290,7 @@ if (!app.requestSingleInstanceLock()) {
     void Promise.allSettled([
       jobs.shutdown(),
       addons?.shutdown(),
+      dataPacks?.shutdown(),
       settingsStore?.whenSaved(),
     ]).finally(() => app.quit());
   });

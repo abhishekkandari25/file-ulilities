@@ -1,7 +1,14 @@
+import { Undo2 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { HIGH_QUALITY, IMAGE_PRESETS, type ImageOptions } from '@shared/tools/images';
+import {
+  HIGH_QUALITY,
+  IMAGE_PRESETS,
+  NO_ADJUSTMENTS,
+  type ImageAdjustments,
+  type ImageOptions,
+} from '@shared/tools/images';
 import type { Preset } from '@shared/tools/types';
-import { Checkbox, Field, NumberField, Select } from '../../components/ui';
+import { Checkbox, Field, IconButton, NumberField, Select } from '../../components/ui';
 import { deepEqual } from '../../lib/deep-equal';
 
 type Format = ImageOptions['format'];
@@ -45,14 +52,37 @@ const ANCHORS: ReadonlyArray<{ value: 'center' | 'attention'; label: string }> =
   { value: 'attention', label: 'Subject (auto)' },
 ];
 
+const TURNS: ReadonlyArray<{ value: ImageOptions['rotate']; label: string }> = [
+  { value: 'none', label: 'No turn' },
+  { value: 'right', label: '90° right' },
+  { value: 'left', label: '90° left' },
+  { value: 'upside-down', label: '180°' },
+];
+
 const CUSTOM = 'custom';
 
-/** The Convert preset is about not compressing; it stays selected whatever format is picked. */
+/** Turning and tones: no preset sets them, so choosing a preset keeps them. */
+const adjustmentsOf = (value: ImageOptions): ImageAdjustments => ({
+  rotate: value.rotate,
+  flipHorizontal: value.flipHorizontal,
+  flipVertical: value.flipVertical,
+  brightness: value.brightness,
+  contrast: value.contrast,
+});
+
+/**
+ * The Convert preset is about not compressing; it stays selected whatever
+ * format is picked. Turning and tones are left out of the comparison.
+ */
 function matches(preset: Preset<ImageOptions>, value: ImageOptions): boolean {
+  const compared = { ...value, ...NO_ADJUSTMENTS };
   if (preset.id === 'convert') {
-    return value.format !== 'keep' && deepEqual({ ...preset.options, format: value.format }, value);
+    return (
+      compared.format !== 'keep' &&
+      deepEqual({ ...preset.options, format: compared.format }, compared)
+    );
   }
-  return deepEqual(preset.options, value);
+  return deepEqual(preset.options, compared);
 }
 
 function formatHint(value: ImageOptions): string {
@@ -89,6 +119,47 @@ const Hint = ({ children }: { children: ReactNode }) => (
   <span className="text-[12px] text-faint">{children}</span>
 );
 
+/** A -100 to 100 slider with its value, and a way back to 0. */
+function Level({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange(next: number): void;
+}) {
+  return (
+    <Field label={label}>
+      <input
+        type="range"
+        aria-label={label}
+        min={-100}
+        max={100}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+        onDoubleClick={() => onChange(0)}
+        className="w-28 accent-(--accent)"
+      />
+      <NumberField
+        label={`${label} value`}
+        value={value}
+        min={-100}
+        max={100}
+        onCommit={(next) => onChange(next ?? 0)}
+        className="w-12"
+      />
+      <IconButton
+        label={`Reset ${label.toLowerCase()}`}
+        disabled={value === 0}
+        onClick={() => onChange(0)}
+      >
+        <Undo2 size={13} aria-hidden />
+      </IconButton>
+    </Field>
+  );
+}
+
 interface Props {
   value: ImageOptions;
   onChange(next: ImageOptions): void;
@@ -114,7 +185,11 @@ export function ImageOptionsPanel({ value, onChange }: Props) {
     if (!chosen) return;
     // Convert keeps a format the user has already picked.
     const keepFormat = chosen.id === 'convert' && value.format !== 'keep';
-    onChange(keepFormat ? { ...chosen.options, format: value.format } : chosen.options);
+    onChange({
+      ...chosen.options,
+      ...(keepFormat ? { format: value.format } : {}),
+      ...adjustmentsOf(value),
+    });
   };
 
   const setResizeMode = (mode: ResizeMode): void => {
@@ -298,6 +373,40 @@ export function ImageOptionsPanel({ value, onChange }: Props) {
         >
           Remove metadata (EXIF, GPS)
         </Checkbox>
+      </Row>
+
+      <Row label="Rotate">
+        <Field label="Turn">
+          <Select
+            label="Rotation"
+            value={value.rotate}
+            options={TURNS}
+            onChange={(rotate) => patch({ rotate })}
+          />
+        </Field>
+        <Checkbox
+          checked={value.flipHorizontal}
+          onChange={(flipHorizontal) => patch({ flipHorizontal })}
+        >
+          Mirror left to right
+        </Checkbox>
+        <Checkbox checked={value.flipVertical} onChange={(flipVertical) => patch({ flipVertical })}>
+          Flip top to bottom
+        </Checkbox>
+        <Hint>As the picture is seen: photos are put upright first.</Hint>
+      </Row>
+
+      <Row label="Adjust">
+        <Level
+          label="Brightness"
+          value={value.brightness}
+          onChange={(brightness) => patch({ brightness })}
+        />
+        <Level
+          label="Contrast"
+          value={value.contrast}
+          onChange={(contrast) => patch({ contrast })}
+        />
       </Row>
     </div>
   );

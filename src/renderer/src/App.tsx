@@ -5,9 +5,12 @@ import { AboutPage } from './pages/AboutPage';
 import { AddOnsPage } from './pages/AddOnsPage';
 import { PlannedPage } from './pages/PlannedPage';
 import { useSettingsStore } from './store/settings';
+import { ArchivesPage } from './tools/archives/ArchivesPage';
+import { AudioPage } from './tools/audio/AudioPage';
 import { ImagesPage } from './tools/images/ImagesPage';
 import { PdfPage } from './tools/pdf/PdfPage';
 import { ProtectPage } from './tools/protect/ProtectPage';
+import { SpreadsheetsPage } from './tools/spreadsheets/SpreadsheetsPage';
 import { UnlockPage } from './tools/unlock/UnlockPage';
 import { VideoPage } from './tools/video/VideoPage';
 import { WatermarkPage } from './tools/watermark/WatermarkPage';
@@ -23,9 +26,15 @@ function Page({ page, onSelect }: { page: PageId; onSelect(page: PageId): void }
     case 'watermark':
       return <WatermarkPage />;
     case 'pdf':
-      return <PdfPage />;
+      return <PdfPage onOpenAddOns={() => onSelect('add-ons')} />;
     case 'video':
       return <VideoPage onOpenAddOns={() => onSelect('add-ons')} />;
+    case 'archives':
+      return <ArchivesPage />;
+    case 'audio':
+      return <AudioPage onOpenAddOns={() => onSelect('add-ons')} />;
+    case 'spreadsheets':
+      return <SpreadsheetsPage />;
     case 'add-ons':
       return <AddOnsPage />;
     case 'about':

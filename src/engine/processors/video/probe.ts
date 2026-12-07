@@ -23,6 +23,11 @@ export interface VideoStream {
   transfer: string | null;
   primaries: string | null;
   matrix: string | null;
+  /**
+   * A checksum of the codec's own settings (SPS/PPS for H.264), or null when
+   * it has none. Clips joined without re-encoding must agree on it.
+   */
+  extradataHash: string | null;
 }
 
 export interface AudioStream {
@@ -32,6 +37,12 @@ export interface AudioStream {
   bitRate: number | null;
   /** ISO 639 language code from the file, or null. */
   language: string | null;
+  /** Samples per second, or null when the file does not say. */
+  sampleRate: number | null;
+  /** ffmpeg's name for the channel layout ("stereo", "5.1"), or null. */
+  layout: string | null;
+  /** As for the picture: a checksum of the codec's own settings, or null. */
+  extradataHash: string | null;
 }
 
 export interface SubtitleStream {
@@ -123,7 +134,10 @@ function language(stream: Json): string | null {
   return /^[a-z]{2,3}$/i.test(value) && value.toLowerCase() !== 'und' ? value.toLowerCase() : null;
 }
 
-/** Reads `ffprobe -print_format json -show_format -show_streams`. Null if it is not that. */
+/**
+ * Reads `ffprobe -print_format json -show_format -show_streams` (with
+ * `-show_data_hash`, for the codec settings' checksums). Null if it is not that.
+ */
 export function parseProbe(json: string): MediaInfo | null {
   let data: unknown;
   try {
@@ -165,6 +179,7 @@ export function parseProbe(json: string): MediaInfo | null {
           transfer: text(stream.color_transfer),
           primaries: text(stream.color_primaries),
           matrix: text(stream.color_space),
+          extradataHash: text(stream.extradata_hash),
         };
         break;
       }
@@ -175,6 +190,9 @@ export function parseProbe(json: string): MediaInfo | null {
           channels: count(stream.channels) ?? 2,
           bitRate: count(stream.bit_rate),
           language: language(stream),
+          sampleRate: count(stream.sample_rate),
+          layout: text(stream.channel_layout),
+          extradataHash: text(stream.extradata_hash),
         });
         break;
       case 'subtitle':
@@ -213,6 +231,8 @@ export async function probeMedia(
       'json',
       '-show_format',
       '-show_streams',
+      '-show_data_hash',
+      'CRC32',
       inputUrl(inputPath),
     ],
     { maxOutputBytes: 4 * 1024 * 1024 },

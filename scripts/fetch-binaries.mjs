@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Fetches the command-line engines the app ships with (see binaries.json)
-// into resources/bin/<os>-<arch>/, for this machine by default.
+// into resources/bin/<os>-<arch>/, for this machine by default, and the data
+// files it ships with (see bundled-data.json), the same for every system,
+// into resources/<name>/.
 //
 //   node scripts/fetch-binaries.mjs            fetch for this machine
 //   node scripts/fetch-binaries.mjs --strict   exit non-zero on any problem
@@ -11,7 +13,8 @@
 // downloads anything: what is fetched here is copied into the installer.
 //
 // Every archive is checked against a SHA-256 pinned in binaries.json before a
-// single byte of it is unpacked. Those hashes come from the upstream project's
+// single byte of it is unpacked, and every data file against the one pinned
+// in bundled-data.json before it is put in place. Those hashes come from the upstream project's
 // own signed checksum file; bumping a version means updating them by hand.
 //
 // Deliberately dependency-free, including the ZIP reader, so that it works in
@@ -207,11 +210,47 @@ async function fetchTool(name, tool) {
   log(`${name} ${tool.version} for ${target}: ready (${files} files, checksum verified)`);
 }
 
+/** Data files are used as they come: each is downloaded, checked and put in place. */
+async function fetchData(name, data) {
+  const dest = join(ROOT, 'resources', name);
+  const stampFile = join(dest, '.fetched.json');
+  const stamp = JSON.stringify(
+    Object.fromEntries(Object.entries(data.files).map(([file, { sha256 }]) => [file, sha256])),
+  );
+  if (!force && existsSync(stampFile) && (await readFile(stampFile, 'utf8')) === stamp) {
+    log(`${name}: up to date`);
+    return;
+  }
+  for (const [file, { url, sha256 }] of Object.entries(data.files)) {
+    if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(file)) {
+      throw new Error(`unsafe file name: ${file}`);
+    }
+    const cached = join(CACHE, `${name}-${sha256}`);
+    if (!existsSync(cached) || (await sha256Of(cached)) !== sha256) {
+      log(`${name}: downloading ${file}`);
+      await download(url, cached, sha256);
+    }
+    await mkdir(dest, { recursive: true });
+    await writeFile(join(dest, file), await readFile(cached));
+  }
+  await writeFile(stampFile, stamp);
+  log(`${name}: ready (${Object.keys(data.files).length} files, checksums verified)`);
+}
+
 const manifest = JSON.parse(await readFile(join(ROOT, 'scripts', 'binaries.json'), 'utf8'));
 let failed = false;
 for (const [name, tool] of Object.entries(manifest)) {
   try {
     await fetchTool(name, tool);
+  } catch (error) {
+    failed = true;
+    console.error(`[binaries] ${name}: ${error instanceof Error ? error.message : error}`);
+  }
+}
+const bundled = JSON.parse(await readFile(join(ROOT, 'scripts', 'bundled-data.json'), 'utf8'));
+for (const [name, data] of Object.entries(bundled)) {
+  try {
+    await fetchData(name, data);
   } catch (error) {
     failed = true;
     console.error(`[binaries] ${name}: ${error instanceof Error ? error.message : error}`);

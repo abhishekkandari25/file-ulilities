@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import sharp from 'sharp';
 import type { EngineTask, FromWorker, ToWorker } from '@shared/engine-protocol';
 import { binaryResolver } from './binaries';
@@ -43,13 +44,17 @@ async function run(task: EngineTask): Promise<void> {
     secrets: task.secrets ?? [],
     binary,
     addon: (id) => task.addons?.[id] ?? null,
+    data: (pack) => task.data?.[pack] ?? null,
     exec: (file, args, options) =>
       exec(file, args, {
         ...options,
-        signal: controller.signal,
+        signal: options?.signal
+          ? AbortSignal.any([controller.signal, options.signal])
+          : controller.signal,
         // The main process is told about every child so that it can stop them
         // if this worker has to be killed.
-        onChild: (pid, running) => send({ type: 'child', taskId: task.taskId, pid, running }),
+        onChild: (pid, running) =>
+          send({ type: 'child', taskId: task.taskId, pid, running, program: basename(file) }),
       }),
   };
 

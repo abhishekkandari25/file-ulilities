@@ -13,6 +13,17 @@
 //   3. writes that as a plain ZIP into release-addons/<release>/;
 //   4. records the ZIP's size and SHA-256 in src/main/addons/catalog.json.
 //
+// A data add-on (one with `files` instead of `targets`, such as Tesseract's
+// language data) is the same for every system and is mirrored unchanged:
+//
+//   node scripts/build-addon-mirror.mjs --addon=tessdata --pin
+//       reads the file list of the upstream commit named in the sources file,
+//       downloads every file once, checks it against the Git object ID GitHub
+//       lists for it at that commit, and records its size and SHA-256 there;
+//   node scripts/build-addon-mirror.mjs --addon=tessdata --files=deu,osd
+//       copies only those files into release-addons/<release>/ (all of them
+//       without --files). The catalogue always lists every pinned file.
+//
 // Nothing is uploaded. Publishing is a separate, deliberate step: create a
 // release with the tag named in the sources file and attach the files from
 // release-addons/<release>/ exactly as they are (see RELEASE-NOTES.md there).
@@ -57,6 +68,8 @@ const option = (name) =>
     ?.slice(name.length + 3);
 const only = option('target');
 const onlyAddon = option('addon');
+const onlyFiles = option('files')?.split(',').filter(Boolean) ?? null;
+const pinning = process.argv.slice(2).includes('--pin');
 
 const log = (text) => console.log(`[addon-mirror] ${text}`);
 const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -309,11 +322,170 @@ const releaseNotes = (addon, built) =>
     '',
   ].join('\n');
 
+// ── Data add-ons ──────────────────────────────────────────────────────────
+
+const rawUrl = (addon, file) =>
+  `https://raw.githubusercontent.com/${addon.repository}/${addon.commit}/${file}`;
+
+/** Git's object ID of a file's content: what GitHub lists for it at a commit. */
+const gitBlobId = (data) =>
+  createHash('sha1').update(`blob ${data.length}\0`).update(data).digest('hex');
+
+/** A pack's item code from its file name ("deu.traineddata" → "deu"), or null for other files. */
+const itemOf = (addon, file) =>
+  file.endsWith(addon.extension) ? file.slice(0, -addon.extension.length) : null;
+
+/**
+ * Records the size and SHA-256 of every file of the upstream commit, after
+ * checking each against the Git object ID GitHub lists for it there.
+ */
+async function pinData(id, addon) {
+  const api = `https://api.github.com/repos/${addon.repository}/git/trees/${addon.commit}`;
+  const response = await fetch(api, { headers: { accept: 'application/vnd.github+json' } });
+  if (!response.ok) throw new Error(`${api}: the server answered ${response.status}`);
+  const tree = await response.json();
+  if (tree.truncated) throw new Error(`${api}: the file list is incomplete`);
+  const excluded = new Set(addon.exclude.map((item) => `${item}${addon.extension}`));
+  const wanted = tree.tree.filter(
+    (entry) =>
+      entry.type === 'blob' &&
+      // 120000 is a link to another file, which raw.githubusercontent.com serves as its path.
+      entry.mode === '100644' &&
+      (entry.path === addon.licenceFile ||
+        (itemOf(addon, entry.path) !== null && !excluded.has(entry.path))),
+  );
+  if (!wanted.some((entry) => entry.path === addon.licenceFile)) {
+    throw new Error(`${addon.licenceFile} is not at ${addon.repository}@${addon.commit}`);
+  }
+
+  const files = {};
+  let next = 0;
+  const worker = async () => {
+    while (next < wanted.length) {
+      const entry = wanted[next++];
+      const url = rawUrl(addon, entry.path);
+      const got = await fetch(url, { redirect: 'follow' });
+      if (!got.ok) throw new Error(`${url}: the server answered ${got.status}`);
+      const data = new Uint8Array(await got.arrayBuffer());
+      if (data.length !== entry.size || gitBlobId(data) !== entry.sha) {
+        throw new Error(`${entry.path} is not the file GitHub lists at ${addon.commit}`);
+      }
+      files[entry.path] = {
+        bytes: data.length,
+        sha256: createHash('sha256').update(data).digest('hex'),
+      };
+      log(`${id}: pinned ${entry.path} (${mb(data.length)})`);
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  addon.files = Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)));
+  const all = JSON.parse(await readFile(SOURCES, 'utf8'));
+  all[id] = addon;
+  await writeFile(SOURCES, `${JSON.stringify(all, null, 2)}\n`);
+  log(`${id}: ${wanted.length} files pinned in ${relative(ROOT, SOURCES)}`);
+}
+
+const dataSourceNote = (addon) =>
+  [
+    `${addon.name}, as used by the File Utilities app.`,
+    '',
+    'The files of this release are unmodified copies of the ones at',
+    `  https://github.com/${addon.repository}/tree/${addon.commit}`,
+    'Each one can be checked against SHA256SUMS.txt, and against the Git object',
+    'ID GitHub lists for it at that commit.',
+    '',
+    `Licence: ${addon.licence}. The full text is in ${addon.licenceFile}.`,
+    '',
+  ].join('\r\n');
+
+const dataReleaseNotes = (addon, present) =>
+  [
+    `# ${addon.name} for File Utilities`,
+    '',
+    'These files are fetched by the app, on request only, from its Add-Ons page,',
+    'one at a time. The app accepts each one only if its SHA-256 matches the',
+    'value below, which ships inside the app. **Attach the files exactly as they',
+    'are.** They are unmodified copies of the upstream files:',
+    '',
+    `https://github.com/${addon.repository}/tree/${addon.commit}`,
+    '',
+    '| File | Size | SHA-256 |',
+    '| --- | --- | --- |',
+    ...present.map((item) => `| \`${item.file}\` | ${mb(item.bytes)} | \`${item.sha256}\` |`),
+    '',
+    '## Licence',
+    '',
+    `${addon.licence}. The full text is in ${addon.licenceFile}; SOURCE.txt says where`,
+    'the files come from.',
+    '',
+  ].join('\n');
+
+/** Copies the pinned files into the release folder, checked, and lists every item in the catalogue. */
+async function buildData(id, addon) {
+  if (!addon.files || Object.keys(addon.files).length === 0) {
+    throw new Error(`${id}: no files are pinned yet. Run with --addon=${id} --pin first.`);
+  }
+  const items = Object.entries(addon.files)
+    .map(([file, pinned]) => ({ item: itemOf(addon, file), file, ...pinned }))
+    .filter((entry) => entry.item !== null);
+  for (const code of onlyFiles ?? []) {
+    if (!items.some((entry) => entry.item === code)) throw new Error(`${id}: no file for ${code}`);
+  }
+
+  const dir = join(OUT, addon.release);
+  await mkdir(dir, { recursive: true });
+  const present = [];
+  for (const entry of items) {
+    const out = join(dir, entry.file);
+    if (!onlyFiles || onlyFiles.includes(entry.item)) {
+      if (!existsSync(out) || (await sha256Of(out)) !== entry.sha256) {
+        const cached = await fetchUpstream(rawUrl(addon, entry.file), entry.sha256);
+        await writeFile(out, await readFile(cached));
+      }
+    }
+    if (existsSync(out) && (await sha256Of(out)) === entry.sha256) {
+      present.push(entry);
+      log(`${entry.file}: ${mb(entry.bytes)}, sha256 ${entry.sha256}`);
+    }
+  }
+  const licence = addon.files[addon.licenceFile];
+  await writeFile(
+    join(dir, addon.licenceFile),
+    await readFile(await fetchUpstream(rawUrl(addon, addon.licenceFile), licence.sha256)),
+  );
+  await writeFile(join(dir, 'SOURCE.txt'), dataSourceNote(addon));
+  await writeFile(
+    join(dir, 'SHA256SUMS.txt'),
+    present.map((entry) => `${entry.sha256}  ${entry.file}\n`).join(''),
+  );
+  await writeFile(join(dir, 'RELEASE-NOTES.md'), dataReleaseNotes(addon, present));
+  log(
+    `${addon.release}: ${present.length} of ${items.length} file(s) ready in ${relative(ROOT, dir)}`,
+  );
+
+  return {
+    version: addon.version,
+    release: addon.release,
+    files: Object.fromEntries(
+      items.map((entry) => [
+        entry.item,
+        { file: entry.file, bytes: entry.bytes, sha256: entry.sha256 },
+      ]),
+    ),
+  };
+}
+
 const sources = JSON.parse(await readFile(SOURCES, 'utf8'));
 const catalog = JSON.parse(await readFile(CATALOG, 'utf8'));
 
 for (const [id, addon] of Object.entries(sources)) {
   if (onlyAddon && onlyAddon !== id) continue;
+  if (addon.repository) {
+    if (pinning) await pinData(id, addon);
+    catalog[id] = await buildData(id, addon);
+    continue;
+  }
+  if (pinning) throw new Error(`--pin is for data add-ons; ${id} is not one`);
   const previous = catalog[id]?.release === addon.release ? catalog[id].targets : {};
   const built = { ...previous };
   for (const [key, target] of Object.entries(addon.targets)) {

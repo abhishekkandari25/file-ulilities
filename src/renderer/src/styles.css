@@ -133,3 +133,23 @@ textarea {
     animation-duration: 3s;
   }
 }
+
+/* A progress bar for work whose progress cannot be told: a short piece slides across. */
+@keyframes slide-across {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+.slide-across {
+  animation: slide-across 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .slide-across {
+    animation: none;
+    width: 100%;
+    opacity: 0.45;
+  }
+}

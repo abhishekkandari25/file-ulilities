@@ -87,7 +87,9 @@ test('shows the workspace', async () => {
     'Watermark',
     'PDF',
     'Video',
+    'Archives',
     'Audio',
+    'Spreadsheets',
     'Add-Ons',
   ]) {
     await expect(page.getByRole('navigation').getByRole('button', { name: label })).toBeVisible();
@@ -317,6 +319,7 @@ test('the renderer is sandboxed and validated', async () => {
       'app',
       'batch',
       'dialog',
+      'monitor',
       'on',
       'output',
       'pathForFile',
@@ -361,8 +364,10 @@ test('nothing tried to leave the machine, and the block is live', async () => {
 });
 
 test('other pages render', async () => {
+  // Every tool in the list is built: none says "Soon".
+  await expect(page.getByRole('navigation').getByText('Soon')).toHaveCount(0);
   await page.getByRole('navigation').getByRole('button', { name: 'Audio' }).click();
-  await expect(page.getByText('Not available yet')).toBeVisible();
+  await expect(page.getByText('Drop audio files, videos or folders here')).toBeVisible();
   await page.getByRole('navigation').getByRole('button', { name: 'About & Privacy' }).click();
   await expect(page.getByText(/Every file is processed on this computer/)).toBeVisible();
   await expect(page.getByText(/Electron \d+/)).toBeVisible();

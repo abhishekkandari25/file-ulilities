@@ -25,6 +25,13 @@ export interface ExecResult {
 const DEFAULT_MAX_OUTPUT = 256 * 1024;
 
 /**
+ * How long a child asked to stop (SIGTERM) is given before it is killed
+ * outright. Some engines catch the polite request and take their time, or
+ * never act on it; Windows has no such request, so there it is immediate.
+ */
+export const KILL_GRACE_MS = 3000;
+
+/**
  * Runs a bundled command-line engine and waits for it.
  *
  * - No shell is involved and arguments are passed as an array, so file names
@@ -73,12 +80,16 @@ export function exec(
       errBytes = collect(err, errBytes, chunk);
     });
 
+    let force: NodeJS.Timeout | undefined;
     const onAbort = (): void => {
       child.kill();
+      force = setTimeout(() => child.kill('SIGKILL'), KILL_GRACE_MS);
+      force.unref();
     };
     const finish = (done: () => void): void => {
       if (settled) return;
       settled = true;
+      clearTimeout(force);
       signal?.removeEventListener('abort', onAbort);
       if (child.pid !== undefined) onChild?.(child.pid, false);
       done();

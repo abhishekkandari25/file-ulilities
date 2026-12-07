@@ -1,4 +1,5 @@
 import type { AddonId, AddonPrograms } from '@shared/addons';
+import type { DataFiles, DataPackId } from '@shared/data-packs';
 import type { Outcome } from '@shared/engine-protocol';
 import type {
   AddResult,
@@ -11,8 +12,14 @@ import type {
   SortMode,
   StartResult,
 } from '@shared/jobs';
-import { DEFAULT_OUTPUT_RULES, partialPathFor, type OutputRules } from '@shared/output-rules';
-import { getTool, TOOL_IDS, type AnyToolManifest, type ToolId } from '@shared/tools';
+import {
+  DEFAULT_OUTPUT_RULES,
+  folderPathFor,
+  partialPathFor,
+  type OutputRules,
+} from '@shared/output-rules';
+import { getTool, TOOL_IDS, type Accepts, type AnyToolManifest, type ToolId } from '@shared/tools';
+import type { SharedSlot } from '@shared/tools/types';
 import type { ExpandResult } from '../files/expand-inputs';
 import { pathApi, pathKey, planOutputPath } from '../files/output-path';
 import type { TaskHandle, TaskRunner } from './task-runner';
@@ -21,7 +28,7 @@ export interface JobManagerDeps {
   runner: TaskRunner;
   expand(
     paths: readonly string[],
-    accepts: readonly string[],
+    accepts: Accepts,
     skipDirNames: readonly string[],
   ): Promise<ExpandResult>;
   exists(path: string): boolean;
@@ -44,6 +51,11 @@ export interface JobManagerDeps {
    * each task starts, so an add-on installed mid-batch serves what follows.
    */
   programsOf?(id: AddonId): Record<string, string> | null;
+  /**
+   * The installed files of a data pack, or null. Read at the moment each task
+   * starts, like `programsOf`, so a language removed mid-batch is noticed.
+   */
+  dataOf?(pack: DataPackId): Record<string, string> | null;
   /** Told whenever the overall picture changes; drives the taskbar progress bar. */
   onActivity?(activity: Activity): void;
 }
@@ -64,6 +76,8 @@ interface RunningTask {
   handle: TaskHandle;
   jobIds: string[];
   outputPath: string;
+  /** `file-or-folder` tools: the folder the output may be written as instead. */
+  folderPath?: string;
   /** Aborted by Cancel/Remove; its jobs were already dealt with. */
   cancelled: boolean;
 }
@@ -88,9 +102,19 @@ interface ToolState {
   reserved: Set<string>;
   result?: BatchState['result'];
   error?: string;
+  /** Why the batch waits for another tool (see `BatchState.waiting`). */
+  waiting?: string;
+  /** Per-file tools: the queued job whose row says `waiting`. */
+  waitingJobId?: string;
   dirty: Set<string>;
   removed: string[];
   orderDirty: boolean;
+}
+
+/** What a batch says while another tool holds the slot the two share. */
+function slotWaitText(holder: AnyToolManifest): string {
+  const name = holder.slotHolderName ?? holder.title;
+  return `Waiting for ${name} to finish, so the two do not share the processor.`;
 }
 
 /**
@@ -106,12 +130,26 @@ export class JobManager {
   private rotation = 0;
   /** Starts as the idle state, so that nothing is reported until something runs. */
   private lastActivity = 'false:0/0';
+  /** The tools that name each shared slot (see `ToolManifest.sharesSlot`). */
+  private readonly slots = new Map<SharedSlot, ToolState[]>();
+  /**
+   * When each tool that wants a shared slot began waiting for it, as a count
+   * rather than a time: when the slot frees, the lowest count takes it.
+   */
+  private readonly waitingSince = new Map<ToolId, number>();
+  private waitCount = 0;
+  /** A tool let one that had waited longer take its slot during this pass. */
+  private gaveWay = false;
 
   constructor(private readonly deps: JobManagerDeps) {
     this.flushMs = deps.flushMs ?? 100;
     this.tools = Object.fromEntries(
       TOOL_IDS.map((toolId) => [toolId, this.emptyState(toolId)]),
     ) as Record<ToolId, ToolState>;
+    for (const toolId of TOOL_IDS) {
+      const slot = getTool(toolId).sharesSlot;
+      if (slot) this.slots.set(slot, [...(this.slots.get(slot) ?? []), this.tools[toolId]]);
+    }
   }
 
   // ── Queries ────────────────────────────────────────────────────────────
@@ -220,6 +258,8 @@ export class JobManager {
     if (gone.size === 0) return;
     st.order = st.order.filter((id) => !gone.has(id));
     this.settle(st);
+    // The row that said why it waits may be gone; the next one says it now.
+    this.updateSlotWaits();
     this.scheduleFlush();
   }
 
@@ -350,7 +390,7 @@ export class JobManager {
     // keep outputs of still-stopping tasks reserved.
     st.pending = st.order.filter((id) => st.jobs.get(id)!.status === 'queued');
     st.pendingHead = 0;
-    st.reserved = new Set(Array.from(st.running.values(), (t) => this.key(t.outputPath)));
+    st.reserved = new Set(Array.from(st.running.values()).flatMap((t) => this.reservedKeys(t)));
     this.setPhase(st, 'running');
     this.dispatch();
     return { ok: true };
@@ -413,19 +453,27 @@ export class JobManager {
     try {
       const { runner } = this.deps;
       let progressed = true;
+      // Extra passes for a tool that gave way are bounded, so a slot's
+      // bookkeeping can never spin the main process.
+      let lookAgain = TOOL_IDS.length;
       while (progressed && runner.busy < runner.size) {
         progressed = false;
+        this.gaveWay = false;
         // Rotate the starting tool so concurrent batches share the workers.
         for (let i = 0; i < TOOL_IDS.length && runner.busy < runner.size; i += 1) {
           const toolId = TOOL_IDS[(this.rotation + i) % TOOL_IDS.length]!;
           if (this.launchNext(this.tools[toolId])) progressed = true;
         }
         this.rotation = (this.rotation + 1) % TOOL_IDS.length;
+        // The tool given the slot may have stopped instead of starting (a join
+        // whose output cannot be named): the one that gave way looks again.
+        if (this.gaveWay && lookAgain-- > 0) progressed = true;
       }
     } finally {
       this.dispatching = false;
     }
     for (const st of Object.values(this.tools)) this.settle(st);
+    this.updateSlotWaits();
     this.scheduleFlush();
   }
 
@@ -436,6 +484,7 @@ export class JobManager {
     for (const task of st.running.values()) if (task.cancelled) return false;
     const tool = getTool(st.toolId);
     if (tool.maxConcurrent !== undefined && st.running.size >= tool.maxConcurrent) return false;
+    if (tool.sharesSlot && !this.mayTakeSlot(st, tool.sharesSlot)) return false;
     return tool.mode === 'aggregate' ? this.launchAggregate(st, tool) : this.launchSingle(st, tool);
   }
 
@@ -443,11 +492,14 @@ export class JobManager {
     const job = this.nextQueued(st);
     if (!job) return false;
     const p = pathApi(this.deps.platform);
+    const kind = tool.outputKind?.(st.options);
     const plan = planOutputPath({
       inputPath: job.inputPath,
       relDir: job.relDir,
       ext: tool.outputExt(p.extname(job.inputPath), st.options),
-      folder: tool.outputKind?.(st.options) === 'folder',
+      baseName: tool.outputStem?.(p.basename(job.inputPath)),
+      folder: kind === 'folder',
+      fileOrFolder: kind === 'file-or-folder',
       rules: st.rules,
       platform: this.deps.platform,
       exists: this.deps.exists,
@@ -461,7 +513,6 @@ export class JobManager {
       return true;
     }
 
-    st.reserved.add(this.key(plan.path));
     this.setStatus(st, job, 'processing');
     job.progress = 0;
     job.ranWith = st.runTag;
@@ -470,8 +521,10 @@ export class JobManager {
       handle: { abort: () => undefined },
       jobIds: [job.id],
       outputPath: plan.path,
+      folderPath: kind === 'file-or-folder' ? folderPathFor(plan.path) : undefined,
       cancelled: false,
     };
+    for (const key of this.reservedKeys(task)) st.reserved.add(key);
     st.running.set(taskId, task);
     task.handle = this.deps.runner.run(
       {
@@ -484,6 +537,7 @@ export class JobManager {
         options: st.options,
         ...this.secretsOf(tool),
         ...this.addonsOf(tool),
+        ...this.dataOf(tool),
       },
       {
         onProgress: (jobId, value) => this.onProgress(st, jobId, value),
@@ -535,11 +589,16 @@ export class JobManager {
         kind: 'aggregate',
         taskId,
         toolId: st.toolId,
-        inputs: inputs.map((job) => ({ jobId: job.id, inputPath: job.inputPath })),
+        inputs: inputs.map((job) => ({
+          jobId: job.id,
+          inputPath: job.inputPath,
+          relDir: job.relDir,
+        })),
         outputPath: plan.path,
         options: st.options,
         ...this.secretsOf(tool),
         ...this.addonsOf(tool),
+        ...this.dataOf(tool),
       },
       {
         onProgress: (jobId, value) => this.onProgress(st, jobId, value),
@@ -562,23 +621,29 @@ export class JobManager {
     if (!task) return;
     st.running.delete(taskId);
     if (outcome.status !== 'done') {
-      st.reserved.delete(this.key(task.outputPath));
+      for (const key of this.reservedKeys(task)) st.reserved.delete(key);
       void this.deps.removeFile(partialPathFor(task.outputPath)).catch(() => undefined);
     }
 
     if (getTool(st.toolId).mode === 'aggregate') {
       this.finishAggregate(st, task, outcome);
     } else {
+      // Only the folder planned for this file is believed: the path is later
+      // shown, opened and deleted.
+      const written =
+        outcome.status === 'done' && task.folderPath && outcome.outputPath === task.folderPath
+          ? task.folderPath
+          : task.outputPath;
       const job = st.jobs.get(task.jobIds[0]!);
       if (job) {
         // A cancelled task's job is already back in the queue, unless the
         // work finished anyway, in which case the truth wins.
         if (!task.cancelled || outcome.status === 'done') {
-          this.applyOutcome(st, job, outcome, task.outputPath);
+          this.applyOutcome(st, job, outcome, written);
         }
       } else if (outcome.status === 'done') {
         // The job was removed while its output was being written.
-        void this.deps.removeFile(task.outputPath).catch(() => undefined);
+        void this.deps.removeFile(written).catch(() => undefined);
       }
     }
     this.dispatch();
@@ -586,6 +651,7 @@ export class JobManager {
 
   private finishAggregate(st: ToolState, task: RunningTask, outcome: Outcome): void {
     if (outcome.status === 'done') {
+      const notes = new Map(outcome.notes?.map((note) => [note.jobId, note.detail]));
       for (const id of task.jobIds) {
         const job = st.jobs.get(id);
         if (!job) continue;
@@ -593,9 +659,13 @@ export class JobManager {
         job.progress = 1;
         job.outputPath = task.outputPath;
         job.code = 'ok';
-        job.detail = undefined;
+        job.detail = notes.get(id);
       }
-      st.result = { outputPath: task.outputPath, outputBytes: outcome.outputBytes };
+      st.result = {
+        outputPath: task.outputPath,
+        outputBytes: outcome.outputBytes,
+        ...(outcome.detail ? { detail: outcome.detail } : {}),
+      };
       this.setPhase(st, 'idle');
       return;
     }
@@ -647,6 +717,80 @@ export class JobManager {
     }
   }
 
+  // ── Shared slots ───────────────────────────────────────────────────────
+  //
+  // Tools that name the same slot (`sharesSlot`) run one task at a time
+  // between them. They take turns: when the slot frees, the tool that has
+  // waited longest for it goes next, so a convert of 50 videos and a join
+  // started after it alternate, one video, then the join, then the next
+  // video, instead of the join waiting for all 50. A tool that stops
+  // wanting the slot (paused, cancelled, nothing left) loses its place.
+
+  /** Whether a tool may start a task on its slot now: it is free, and nobody waits longer. */
+  private mayTakeSlot(st: ToolState, slot: SharedSlot): boolean {
+    const members = this.slots.get(slot) ?? [];
+    if (members.some((member) => member.running.size > 0)) return false;
+    const since = this.waitingSince.get(st.toolId) ?? Infinity;
+    const older = members.some((member) => {
+      const theirs = this.waitingSince.get(member.toolId);
+      return member !== st && theirs !== undefined && theirs < since && this.wantsSlot(member);
+    });
+    if (older && this.wantsSlot(st)) this.gaveWay = true;
+    return !older;
+  }
+
+  /** Whether a tool would start a task on its slot if the slot were free. */
+  private wantsSlot(st: ToolState): boolean {
+    if (st.phase !== 'running' || st.running.size > 0) return false;
+    return getTool(st.toolId).mode === 'aggregate'
+      ? st.queued > 0
+      : this.peekQueued(st) !== undefined;
+  }
+
+  /**
+   * Brings the slots' bookkeeping up to date after anything that may change
+   * who holds or wants one: who waits and since when, and what a waiting
+   * batch, and the next row of a per-file one, say about it.
+   */
+  private updateSlotWaits(): void {
+    for (const members of this.slots.values()) {
+      const holder = members.find((member) => member.running.size > 0);
+      for (const st of members) {
+        const wants = this.wantsSlot(st);
+        if (!wants) this.waitingSince.delete(st.toolId);
+        else if (!this.waitingSince.has(st.toolId)) {
+          this.waitingSince.set(st.toolId, (this.waitCount += 1));
+        }
+        // Waiting only for a free worker is not waiting for another tool.
+        this.showWait(st, wants && holder ? slotWaitText(getTool(holder.toolId)) : undefined);
+      }
+    }
+  }
+
+  /** Puts `text` on the batch, and on the row next in line of a per-file tool; undefined clears it. */
+  private showWait(st: ToolState, text: string | undefined): void {
+    const next = text && getTool(st.toolId).mode !== 'aggregate' ? this.peekQueued(st) : undefined;
+    if (st.waitingJobId !== next?.id) {
+      const before = st.waitingJobId === undefined ? undefined : st.jobs.get(st.waitingJobId);
+      // A row with a result has a detail of its own by now.
+      if (before && (before.status === 'queued' || before.status === 'processing')) {
+        before.detail = undefined;
+        st.dirty.add(before.id);
+      }
+      st.waitingJobId = next?.id;
+    }
+    if (next && next.detail !== text) {
+      next.detail = text;
+      st.dirty.add(next.id);
+    }
+    if (st.waiting !== text) {
+      st.waiting = text;
+      // Rows first, as in `setPhase`.
+      this.flush();
+      this.deps.onBatch(this.batchState(st));
+    }
+  }
+
   // ── Helpers ────────────────────────────────────────────────────────────
 
   private emptyState(toolId: ToolId): ToolState {
@@ -673,6 +817,12 @@ export class JobManager {
     return pathKey(path, this.deps.platform);
   }
 
+  /** The output paths a task holds: its file, and the folder it may become. */
+  private reservedKeys(task: RunningTask): string[] {
+    const paths = task.folderPath ? [task.outputPath, task.folderPath] : [task.outputPath];
+    return paths.map((path) => this.key(path));
+  }
+
   /** A copy of the session passwords, only for tools that declare they take them. */
   private secretsOf(tool: AnyToolManifest): { secrets?: string[] } {
     if (!tool.usesSecrets) return {};
@@ -680,6 +830,17 @@ export class JobManager {
   }
 
   /** Where the add-ons a tool uses are right now; the ones not installed are left out. */
+  /** Where the data files a tool reads are right now. */
+  private dataOf(tool: AnyToolManifest): { data?: DataFiles } {
+    if (!tool.usesData) return {};
+    const data: DataFiles = {};
+    for (const pack of tool.usesData) {
+      const files = this.deps.dataOf?.(pack);
+      if (files) data[pack] = files;
+    }
+    return { data };
+  }
+
   private addonsOf(tool: AnyToolManifest): { addons?: AddonPrograms } {
     if (!tool.usesAddons) return {};
     const addons: AddonPrograms = {};
@@ -734,6 +895,13 @@ export class JobManager {
     return undefined;
   }
 
+  /** The job `nextQueued` would return, left where it is. */
+  private peekQueued(st: ToolState): Job | undefined {
+    const job = this.nextQueued(st);
+    if (job) st.pendingHead -= 1;
+    return job;
+  }
+
   private setStatus(st: ToolState, job: Job, status: JobStatus): void {
     if (job.status === 'queued') st.queued -= 1;
     if (status === 'queued') st.queued += 1;
@@ -752,11 +920,19 @@ export class JobManager {
   }
 
   private batchState(st: ToolState): BatchState {
-    return { toolId: st.toolId, phase: st.phase, result: st.result, error: st.error };
+    return {
+      toolId: st.toolId,
+      phase: st.phase,
+      result: st.result,
+      error: st.error,
+      waiting: st.waiting,
+    };
   }
 
   private setPhase(st: ToolState, phase: BatchPhase): void {
     st.phase = phase;
+    // A paused, stopped or finished batch waits for nothing; a resumed one may.
+    this.updateSlotWaits();
     // Job changes first, so the renderer never sees "idle" with stale rows.
     this.flush();
     this.deps.onBatch(this.batchState(st));

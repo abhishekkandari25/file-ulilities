@@ -1,6 +1,7 @@
 import { cx } from '../components/ui';
 import { useQueueStore } from '../store/queue';
 import { APP_NAV, TOOL_NAV, type NavItem, type PageId } from './nav';
+import { ResourceMeter } from './ResourceMeter';
 
 function NavButton({
   item,
@@ -58,6 +59,7 @@ export function NavRail({ page, onSelect }: { page: PageId; onSelect(id: PageId)
         {APP_NAV.map((item) => (
           <NavButton key={item.id} item={item} current={page === item.id} onSelect={onSelect} />
         ))}
+        <ResourceMeter />
       </div>
     </nav>
   );

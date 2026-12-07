@@ -6,6 +6,7 @@ import {
   soundCaveat,
   VIDEO_PRESETS,
   type VideoAudio,
+  type VideoCodecFormat,
   type VideoCrop,
   type VideoFormat,
   type VideoOptions,
@@ -14,14 +15,68 @@ import {
 import { Checkbox, Field, NumberField, Select, TextField } from '../../components/ui';
 import { deepEqual } from '../../lib/deep-equal';
 
-const FORMATS: ReadonlyArray<{ value: VideoFormat; label: string }> = [
-  { value: 'keep', label: 'Same as original' },
+/** The formats that encode the picture, grouped by container, as the menus list them. */
+export const CODEC_FORMATS: ReadonlyArray<{ value: VideoCodecFormat; label: string }> = [
   { value: 'mp4-h264', label: 'MP4 · H.264' },
   { value: 'mp4-h265', label: 'MP4 · H.265 (HEVC)' },
   { value: 'mp4-av1', label: 'MP4 · AV1' },
+  { value: 'mov-h264', label: 'MOV · H.264' },
+  { value: 'mov-h265', label: 'MOV · H.265 (HEVC)' },
+  { value: 'mkv-h264', label: 'MKV · H.264' },
+  { value: 'mkv-h265', label: 'MKV · H.265 (HEVC)' },
+  { value: 'mkv-av1', label: 'MKV · AV1' },
+  { value: 'mkv-vp9', label: 'MKV · VP9' },
   { value: 'webm-vp9', label: 'WebM · VP9' },
   { value: 'webm-av1', label: 'WebM · AV1' },
 ];
+
+const FORMATS: ReadonlyArray<{ value: VideoFormat; label: string }> = [
+  { value: 'keep', label: 'Same as original' },
+  ...CODEC_FORMATS,
+];
+
+/** Added to a choice this copy of ffmpeg cannot carry out. */
+export const NOT_HERE = ' (not in this ffmpeg)';
+
+/** Menu entries for formats, with those this copy of ffmpeg cannot write greyed out. */
+export function formatChoices<F extends VideoFormat>(
+  list: ReadonlyArray<{ value: F; label: string }>,
+  features: readonly string[] | null,
+): Array<{ value: F; label: string; disabled: boolean }> {
+  return list.map(({ value, label }) =>
+    formatUnavailable(value, features) !== null
+      ? { value, label: label + NOT_HERE, disabled: true }
+      : { value, label, disabled: false },
+  );
+}
+
+/** What each format that encodes the picture is good for. */
+export function codecFormatHint(format: VideoCodecFormat): string {
+  switch (format) {
+    case 'mp4-h264':
+      return 'Plays on every phone, browser and TV.';
+    case 'mp4-h265':
+      return 'About half the size of H.264. Newer phones and computers play it; slower to make.';
+    case 'mp4-av1':
+      return 'Smallest at this quality and slowest to make. Recent devices only.';
+    case 'mov-h264':
+      return 'For Apple devices and video editors. Plays on every Mac, iPhone and iPad.';
+    case 'mov-h265':
+      return 'About half the size of H.264, for Apple devices and video editors.';
+    case 'mkv-h264':
+      return 'Plays in VLC and most computer players. Fewer phones and TVs open MKV.';
+    case 'mkv-h265':
+      return 'About half the size of H.264, for computer players such as VLC.';
+    case 'mkv-av1':
+      return 'Smallest at this quality, with Opus sound. Recent players only.';
+    case 'mkv-vp9':
+      return 'VP9 with Opus sound, for computer players such as VLC.';
+    case 'webm-vp9':
+      return 'For websites. Every current browser plays it.';
+    case 'webm-av1':
+      return 'Smallest files for websites. Current browsers only.';
+  }
+}
 
 const QUALITIES: ReadonlyArray<{ value: VideoQuality; label: string }> = [
   { value: 'high', label: 'High' },
@@ -65,20 +120,9 @@ function formatHint(value: VideoOptions): string {
       ? 'Each file keeps its format. Nothing is re-encoded.'
       : 'Copied as it is when the new container can hold it; otherwise re-encoded with this codec.';
   }
-  switch (value.format) {
-    case 'keep':
-      return 'Each file keeps its format and codec. AVI, WMV and the like become H.264 MP4.';
-    case 'mp4-h264':
-      return 'Plays on every phone, browser and TV.';
-    case 'mp4-h265':
-      return 'About half the size of H.264. Newer phones and computers play it; slower to make.';
-    case 'mp4-av1':
-      return 'Smallest at this quality and slowest to make. Recent devices only.';
-    case 'webm-vp9':
-      return 'For websites. Every current browser plays it.';
-    case 'webm-av1':
-      return 'Smallest files for websites. Current browsers only.';
-  }
+  return value.format === 'keep'
+    ? 'Each file keeps its format and codec. AVI, WMV and the like become H.264 MP4.'
+    : codecFormatHint(value.format);
 }
 
 function qualityHint(quality: VideoQuality): string {
@@ -117,9 +161,6 @@ const Caution = ({ children }: { children: ReactNode }) => (
   </span>
 );
 
-/** Added to a choice this copy of ffmpeg cannot carry out. */
-const NOT_HERE = ' (not in this ffmpeg)';
-
 const clockText = (seconds: number | null): string =>
   seconds === null ? '' : formatClock(seconds);
 const clockValid = (text: string): boolean => text.trim() === '' || parseClock(text) !== null;
@@ -142,11 +183,7 @@ export function VideoOptionsPanel({ value, onChange, features }: Props) {
   const copying = value.quality === 'copy';
   const unavailable = (format: VideoFormat): boolean =>
     formatUnavailable(format, features) !== null;
-  const formats = FORMATS.map(({ value: format, label }) =>
-    unavailable(format)
-      ? { value: format, label: label + NOT_HERE, disabled: true }
-      : { value: format, label, disabled: false },
-  );
+  const formats = formatChoices(FORMATS, features);
   const greyed = formats.some((format) => format.disabled);
   const cannot = formatUnavailable(value.format, features);
   const sound = soundCaveat(value, features);

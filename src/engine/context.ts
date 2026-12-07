@@ -1,4 +1,5 @@
 import type { AddonId } from '@shared/addons';
+import type { DataPackId } from '@shared/data-packs';
 import type { EngineTask, Outcome } from '@shared/engine-protocol';
 import type { ExecOptions, ExecResult } from './lib/exec';
 
@@ -24,13 +25,19 @@ export interface JobContext {
    */
   addon(id: AddonId): Record<string, string> | null;
   /**
+   * The data files of a pack (item → absolute path), installed or shipped
+   * with the app; null when this tool does not read the pack.
+   */
+  data(pack: DataPackId): Record<string, string> | null;
+  /**
    * Runs a command-line engine to completion. The child is killed if the task
-   * is aborted. A non-zero exit code is returned, not thrown.
+   * is aborted, or if the `signal` given here is (that stops only this child).
+   * A non-zero exit code is returned, not thrown.
    */
   exec(
     file: string,
     args: readonly string[],
-    options?: Pick<ExecOptions, 'stdin' | 'maxOutputBytes' | 'cwd' | 'onStdout'>,
+    options?: Pick<ExecOptions, 'stdin' | 'maxOutputBytes' | 'cwd' | 'onStdout' | 'signal'>,
   ): Promise<ExecResult>;
 }
 

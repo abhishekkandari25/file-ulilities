@@ -3,6 +3,7 @@ import sharp, { type Metadata, type Sharp } from 'sharp';
 import type { Outcome, SingleTask } from '@shared/engine-protocol';
 import { formatBytes } from '@shared/format';
 import {
+  adjustsImage,
   HIGH_QUALITY,
   ImageOptionsSchema,
   resolveOutputFormat,
@@ -12,6 +13,16 @@ import {
 import type { JobContext } from '../../context';
 import { writeFileAtomic } from '../../lib/atomic';
 import { throwIfAborted } from '../../lib/errors';
+import {
+  applyTones,
+  applyTurn,
+  isQuarterTurn,
+  onWhite,
+  toneCurve,
+  turnedSize,
+  turnFrames,
+  TURN_DEGREES,
+} from './adjust';
 import { encodeBmp } from './bmp';
 import { planGeometry, scaleGeometry, type Size } from './geometry';
 import { encodeIco, icoSizesFor } from './ico';
@@ -123,9 +134,11 @@ async function withVectorDensity(source: ImageSource, options: ImageOptions): Pr
   if (!source.vector || options.resize.mode !== 'fit') return source;
   const nominal = await openImage(source).metadata();
   const { maxWidth, maxHeight } = options.resize;
+  // The box is for the picture as it comes out, so a quarter turn swaps its sides.
+  const seen = turnedSize(nominal, TURN_DEGREES[options.rotate]);
   const wanted = Math.min(
-    maxWidth === null ? Infinity : maxWidth / nominal.width,
-    maxHeight === null ? Infinity : maxHeight / nominal.height,
+    maxWidth === null ? Infinity : maxWidth / seen.width,
+    maxHeight === null ? Infinity : maxHeight / seen.height,
   );
   if (!Number.isFinite(wanted) || wanted <= 1) return source;
   const ceiling = Math.sqrt(MAX_VECTOR_PIXELS / (nominal.width * nominal.height));
@@ -153,9 +166,19 @@ export async function processImage(task: SingleTask, ctx: JobContext): Promise<O
       detail: 'Animated image. Choose WebP or GIF output to keep the animation.',
     };
   }
+
+  // sharp cannot turn an animation by a quarter in one go: its frames are
+  // turned one by one first, and that copy is worked on from there.
+  const turn = TURN_DEGREES[options.rotate];
+  const preTurned = animated && isQuarterTurn(turn);
+  const working: ImageSource = preTurned
+    ? { ...source, input: await turnFrames(source, turn), options: {}, native: true }
+    : source;
+  const toned = toneCurve(options.brightness, options.contrast) !== null;
   ctx.progress(task.jobId, 0.1);
 
-  const size = orientedSize(meta, animated);
+  // Crop and resize are planned on the picture as it comes out: turned.
+  const size = turnedSize(orientedSize(meta, animated), turn);
   const geometry = planGeometry(size, options);
   const flatten = isOpaqueFormat(format) && meta.hasAlpha;
 
@@ -166,7 +189,8 @@ export async function processImage(task: SingleTask, ctx: JobContext): Promise<O
     throwIfAborted(ctx.signal);
     // Orientation is baked into the pixels before metadata is dropped;
     // otherwise stripped photos come out sideways.
-    let image = openImage(source, animated ? { animated } : {}).autoOrient();
+    let image = openImage(working, animated ? { animated } : {}).autoOrient();
+    image = applyTurn(image, preTurned ? 0 : turn, options.flipHorizontal, options.flipVertical);
     const target = scaleGeometry(geometry, size, scale);
     if (target) {
       image = image.resize({
@@ -177,7 +201,12 @@ export async function processImage(task: SingleTask, ctx: JobContext): Promise<O
           target.cover && target.anchor === 'attention' ? sharp.strategy.attention : 'centre',
       });
     }
-    if (flatten) image = image.flatten({ background: '#ffffff' });
+    image = applyTones(image, options.brightness, options.contrast);
+    // A GIF is written with the colours of the one it came from, which are
+    // not the colours of a lighter or darker picture: make new ones. `encode`
+    // asks for a GIF again, which keeps this setting.
+    if (toned && format === 'gif') image = image.gif({ reuse: false });
+    if (flatten) image = onWhite(image, toned);
     if (options.keepMetadata) image = image.keepMetadata();
     return encode(image, format, { ...encoding, quality });
   };
@@ -213,8 +242,8 @@ export async function processImage(task: SingleTask, ctx: JobContext): Promise<O
   throwIfAborted(ctx.signal);
 
   // "Not smaller" only means anything for a pure re-compression. Someone who
-  // asked for another format, size or shape wants that file whatever it weighs.
-  const recompressionOnly = format === source.format && geometry === null;
+  // asked for another format, size, shape or look wants that file whatever it weighs.
+  const recompressionOnly = format === source.format && geometry === null && !adjustsImage(options);
   if (
     options.compress &&
     options.skipIfNotSmaller &&

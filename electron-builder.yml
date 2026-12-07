@@ -22,6 +22,29 @@ files:
   # Read by the watermark code at the path electron-vite gives it
   # (resources/ beside out/); it does not copy resources itself.
   - resources/fonts/NotoSans-Bold.ttf
+  # PDFium: the engine needs only index.cjs and pdfium.wasm (with the licences).
+  # The browser, worker and inlined-wasm builds would add about 8 MB.
+  - '!node_modules/@hyzyla/pdfium/dist/pdfium.wasm.base64-*.js'
+  - '!node_modules/@hyzyla/pdfium/dist/index.esm*.js'
+  - '!node_modules/@hyzyla/pdfium/dist/worker/**'
+  # koffi (the resource monitor's readings of helper programs on Windows): only
+  # its loader and the prebuilt module are needed, not its C++ sources and docs.
+  - '!node_modules/koffi/{doc,lib,vendor}/**'
+  - '!node_modules/koffi/src/koffi/src/**/*.{cc,hh,h,inc,S,asm,def}'
+  - '!node_modules/koffi/src/koffi/CMakeLists.txt'
+  - '!node_modules/koffi/{cnoke.cjs,CHANGELOG.md}'
+  - '!node_modules/@koromix/*/*/*.lib'
+  # Tesseract (Make searchable): the engine loads only tesseract.js's worker
+  # script and the SIMD core (tesseract-core-simd.js and .wasm). The browser
+  # builds, the other cores and what only a browser or tesseract.js's own
+  # loader needs would add about 45 MB.
+  - '!node_modules/tesseract.js/{dist,docs,examples,scripts}/**'
+  - '!node_modules/tesseract.js/karma.conf.js'
+  - '!node_modules/tesseract.js-core/*.wasm.js'
+  - '!node_modules/tesseract.js-core/tesseract-core.{js,wasm}'
+  - '!node_modules/tesseract.js-core/tesseract-core-{lstm,relaxedsimd,relaxedsimd-lstm,simd-lstm}.{js,wasm}'
+  - '!node_modules/{node-fetch,whatwg-url,tr46,webidl-conversions}/**'
+  - '!node_modules/{idb-keyval,wasm-feature-detect,zlibjs,opencollective-postinstall}/**'
 
 # Native binaries cannot be loaded from inside the asar archive. libheif-js is
 # unpacked too: it is LGPL, so it stays a separate file a user can replace.
@@ -29,6 +52,11 @@ asarUnpack:
   - node_modules/sharp/**
   - node_modules/@img/**
   - node_modules/libheif-js/**
+  - node_modules/@koromix/**
+  # Tesseract runs in worker threads, which load its files by path.
+  - node_modules/tesseract.js/**
+  - node_modules/tesseract.js-core/**
+  - node_modules/{regenerator-runtime,is-url,bmp-js}/**
 
 # Command-line engines (qpdf) for the platform being built, fetched and
 # checksum-verified by scripts/fetch-binaries.mjs. They live outside the asar
@@ -39,6 +67,19 @@ extraResources:
   # The watermark font travels inside the app; its licence must travel with it.
   - from: resources/fonts/OFL.txt
     to: licenses/NotoSans-OFL.txt
+  # English text recognition data, so Make searchable works from the first
+  # run; fetched and checksum-verified by scripts/fetch-binaries.mjs. Other
+  # languages are add-ons. Tesseract's licences travel with it.
+  - from: resources/tessdata
+    to: tessdata
+    filter:
+      - eng.traineddata
+  - from: resources/tessdata/LICENSE
+    to: licenses/tessdata-LICENSE.txt
+  - from: node_modules/tesseract.js/LICENSE.md
+    to: licenses/tesseract.js-LICENSE.md
+  - from: node_modules/tesseract.js-core/LICENSE
+    to: licenses/tesseract.js-core-LICENSE.txt
 
 # The app never updates itself and never phones home.
 publish: null
@@ -65,12 +106,20 @@ nsis:
 mac:
   category: public.app-category.utilities
   hardenedRuntime: true
+  # koffi is loaded on Windows only.
+  files:
+    - '!node_modules/koffi/**'
+    - '!node_modules/@koromix/**'
   target:
     - dmg
     - zip
 
 linux:
   category: Utility
+  # koffi is loaded on Windows only.
+  files:
+    - '!node_modules/koffi/**'
+    - '!node_modules/@koromix/**'
   target:
     - AppImage
     - deb

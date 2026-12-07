@@ -1,17 +1,17 @@
-import { create } from 'zustand';
+import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import type { Job } from '@shared/jobs';
 import { candidatePasswords, MAX_SECRETS } from '@shared/secrets';
 
 /** Tells this window's runs apart from those of an earlier load of the page. */
 const SESSION = Math.random().toString(36).slice(2, 8);
 
-interface LastRun {
+export interface LastRun {
   tag: string;
   /** The passwords that run started with. */
   passwords: string[];
 }
 
-interface UnlockSession {
+export interface PasswordSession {
   /**
    * One entry per password box, exactly as typed. This lives in memory only:
    * the store is never persisted, and nothing here reaches the settings file.
@@ -34,40 +34,49 @@ interface UnlockSession {
   markRun(tag: string, passwords: string[]): void;
 }
 
-export const useUnlockSession = create<UnlockSession>((set, get) => ({
-  boxes: [''],
-  show: true,
-  serial: 0,
-  lastRun: null,
+export type PasswordSessionStore = UseBoundStore<StoreApi<PasswordSession>>;
 
-  setBox: (index, value) =>
-    set((state) => ({ boxes: state.boxes.map((box, i) => (i === index ? value : box)) })),
+/**
+ * The passwords one tool tries, in memory only. Each tool that takes passwords
+ * has its own, so a password typed for one is never tried by another.
+ */
+export const createPasswordSession = (): PasswordSessionStore =>
+  create<PasswordSession>((set, get) => ({
+    boxes: [''],
+    show: true,
+    serial: 0,
+    lastRun: null,
 
-  addBox: () => {
-    const { boxes } = get();
-    if (boxes.length >= MAX_SECRETS) return -1;
-    set({ boxes: [...boxes, ''] });
-    return boxes.length;
-  },
+    setBox: (index, value) =>
+      set((state) => ({ boxes: state.boxes.map((box, i) => (i === index ? value : box)) })),
 
-  removeBox: (index) =>
-    set((state) => {
-      const boxes = state.boxes.filter((_, i) => i !== index);
-      return { boxes: boxes.length > 0 ? boxes : [''] };
-    }),
+    addBox: () => {
+      const { boxes } = get();
+      if (boxes.length >= MAX_SECRETS) return -1;
+      set({ boxes: [...boxes, ''] });
+      return boxes.length;
+    },
 
-  fill: (index, values) =>
-    set((state) => {
-      const boxes = [...state.boxes];
-      boxes.splice(index, 1, ...values);
-      return { boxes: boxes.slice(0, MAX_SECRETS) };
-    }),
+    removeBox: (index) =>
+      set((state) => {
+        const boxes = state.boxes.filter((_, i) => i !== index);
+        return { boxes: boxes.length > 0 ? boxes : [''] };
+      }),
 
-  setShow: (show) => set({ show }),
+    fill: (index, values) =>
+      set((state) => {
+        const boxes = [...state.boxes];
+        boxes.splice(index, 1, ...values);
+        return { boxes: boxes.slice(0, MAX_SECRETS) };
+      }),
 
-  markRun: (tag, passwords) =>
-    set((state) => ({ lastRun: { tag, passwords }, serial: state.serial + 1 })),
-}));
+    setShow: (show) => set({ show }),
+
+    markRun: (tag, passwords) =>
+      set((state) => ({ lastRun: { tag, passwords }, serial: state.serial + 1 })),
+  }));
+
+export const useUnlockSession = createPasswordSession();
 
 /** The tag the next run will carry. */
 export const runTagOf = (serial: number): string => `${SESSION}-${serial}`;

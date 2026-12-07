@@ -1,6 +1,7 @@
 import type { Outcome } from '@shared/engine-protocol';
 import { formatBytes } from '@shared/format';
 import {
+  chooseSound,
   codecOfFormat,
   containerOfExt,
   formatClock,
@@ -11,10 +12,12 @@ import {
   VIDEO_CODEC_LABEL,
   VIDEO_ENCODER,
   videoOutputExt,
+  type SoundChoice,
   type VideoCodec,
   type VideoContainer,
   type VideoCrop,
   type VideoOptions,
+  type VideoSoundCodec,
 } from '@shared/tools/video';
 import {
   isHdr,
@@ -30,14 +33,14 @@ import { INPUT_GUARDS, inputUrl, outputUrl } from './safety';
 
 export const MIB = 1024 * 1024;
 
-const MUXER: Record<VideoContainer, string> = {
+export const MUXER: Record<VideoContainer, string> = {
   mp4: 'mp4',
   mov: 'mov',
   mkv: 'matroska',
   webm: 'webm',
 };
 
-const CONTAINER_LABEL: Record<VideoContainer, string> = {
+export const CONTAINER_LABEL: Record<VideoContainer, string> = {
   mp4: 'MP4',
   mov: 'MOV',
   mkv: 'MKV',
@@ -60,17 +63,17 @@ const CODEC_NAME: Readonly<Record<string, string>> = {
   flv1: 'Flash video',
 };
 
-const nameOf = (codec: string): string => CODEC_NAME[codec] ?? codec.toUpperCase();
+export const nameOf = (codec: string): string => CODEC_NAME[codec] ?? codec.toUpperCase();
 
 /** Codecs that can be copied into a container as they are. Null: any. */
-const COPY_VIDEO: Record<VideoContainer, ReadonlySet<string> | null> = {
+export const COPY_VIDEO: Record<VideoContainer, ReadonlySet<string> | null> = {
   mp4: new Set(['h264', 'hevc', 'av1', 'mpeg4']),
   mov: new Set(['h264', 'hevc', 'prores', 'mjpeg', 'mpeg4']),
   mkv: null,
   webm: new Set(['vp8', 'vp9', 'av1']),
 };
 
-const COPY_AUDIO: Record<VideoContainer, ReadonlySet<string> | null> = {
+export const COPY_AUDIO: Record<VideoContainer, ReadonlySet<string> | null> = {
   mp4: new Set(['aac', 'mp3', 'ac3', 'eac3', 'alac', 'opus', 'flac']),
   mov: new Set([
     'aac',
@@ -117,7 +120,7 @@ export const CRF: Record<VideoCodec, Record<'high' | 'balanced' | 'small', numbe
 };
 
 /** Software encoders only, at speeds that suit a batch on an ordinary computer. */
-const ENCODER_ARGS: Record<VideoCodec, readonly string[]> = {
+export const ENCODER_ARGS: Record<VideoCodec, readonly string[]> = {
   h264: ['-c:v', VIDEO_ENCODER.h264, '-preset', 'medium'],
   hevc: ['-c:v', VIDEO_ENCODER.hevc, '-preset', 'medium', '-x265-params', 'log-level=error'],
   av1: ['-c:v', VIDEO_ENCODER.av1, '-preset', '7'],
@@ -125,7 +128,7 @@ const ENCODER_ARGS: Record<VideoCodec, readonly string[]> = {
 };
 
 /** Per stream, by channel count: mono, stereo, more. Opus gets stereo for more. */
-const AUDIO_RATES: Record<'aac' | 'opus', Record<'keep' | 'smaller', readonly number[]>> = {
+const AUDIO_RATES: Record<VideoSoundCodec, Record<'keep' | 'smaller', readonly number[]>> = {
   aac: { keep: [96_000, 192_000, 384_000], smaller: [64_000, 128_000, 256_000] },
   opus: { keep: [64_000, 160_000, 160_000], smaller: [48_000, 96_000, 96_000] },
 };
@@ -189,7 +192,7 @@ export type AudioPlan =
   | { mode: 'copy'; streams: AudioStream[]; bitrates: number[] }
   | {
       mode: 'encode';
-      codec: 'aac' | 'opus';
+      codec: VideoSoundCodec;
       streams: AudioStream[];
       bitrates: number[];
       /** Per stream: mixed down to stereo (Opus beyond two channels). */
@@ -317,7 +320,7 @@ export function fitSideToBitrate(
 }
 
 /** Only names ffmpeg itself uses for colour (letters, digits, dashes) reach a filter. */
-const safeName = (value: string | null, fallback: string): string =>
+export const safeName = (value: string | null, fallback: string): string =>
   value !== null && /^[a-z0-9-]+$/.test(value) ? value : fallback;
 
 /** HDR (PQ or HLG) down to standard-range BT.709, for players that only know 8 bits. */
@@ -402,7 +405,11 @@ function chooseCodec(
   };
 }
 
-function rateFor(codec: 'aac' | 'opus', level: 'keep' | 'smaller', channels: number): number {
+export function rateFor(
+  codec: VideoSoundCodec,
+  level: 'keep' | 'smaller',
+  channels: number,
+): number {
   const rates = AUDIO_RATES[codec][level];
   return rates[channels <= 1 ? 0 : channels === 2 ? 1 : 2]!;
 }
@@ -413,10 +420,10 @@ function planAudio(
   container: VideoContainer,
   sameContainer: boolean,
   sizeMode: boolean,
+  codec: VideoSoundCodec,
 ): AudioPlan {
   const streams = info.audio;
   if (options.audio === 'remove' || streams.length === 0) return { mode: 'none' };
-  const codec = container === 'webm' ? 'opus' : 'aac';
   const level = options.audio === 'smaller' ? 'smaller' : 'keep';
   const allowed = COPY_AUDIO[container];
   const copyable = streams.every((stream) => {
@@ -442,6 +449,28 @@ function planAudio(
     bitrates: streams.map((s) => rateFor(codec, level, s.channels)),
     downmix: streams.map((s) => codec === 'opus' && s.channels > 2),
   };
+}
+
+/** Sound that has to be encoded, by a copy of ffmpeg that cannot. */
+export function soundMissing(container: VideoContainer, codec: VideoSoundCodec): Outcome {
+  const encoder = SOUND_ENCODER[codec];
+  const label = SOUND_LABEL[codec];
+  return {
+    status: 'failed',
+    code: 'encoder-missing',
+    detail:
+      container === 'mkv'
+        ? `This copy of ffmpeg cannot write AAC or Opus sound (it has neither ${SOUND_ENCODER.aac} nor ${SOUND_ENCODER.opus}). Set Sound to Remove.`
+        : codec === 'opus'
+          ? `This copy of ffmpeg cannot write ${label} sound (it has no ${encoder}), which WebM needs. Choose an MP4 format, or set Sound to Remove.`
+          : `This copy of ffmpeg cannot write ${label} sound (it has no ${encoder} encoder). Set Sound to Remove, or choose a WebM format.`,
+  };
+}
+
+/** Why an MKV's sound is not the one it would normally get. */
+export function standInNote(sound: SoundChoice): string {
+  const missing: VideoSoundCodec = sound.codec === 'aac' ? 'opus' : 'aac';
+  return `Sound made as ${SOUND_LABEL[sound.codec]}: this copy of ffmpeg cannot write ${SOUND_LABEL[missing]} (it has no ${SOUND_ENCODER[missing]}).`;
 }
 
 const refuse = (outcome: Outcome): PlanResult => ({ ok: false, outcome });
@@ -496,20 +525,20 @@ export function planVideo(
   }
 
   const sizeMode = options.quality === 'size';
-  const audio = planAudio(info, options, container, sameContainer, sizeMode);
+
+  // ── The picture: copied as it is when asked and when it fits, else encoded ──
+  const copyAllowed = COPY_VIDEO[container];
+  const fits = sameContainer || copyAllowed === null || copyAllowed.has(video.codec);
+  const copyPicture = options.quality === 'copy' && fits;
+  const choice = copyPicture ? null : chooseCodec(options, container, video, features);
+  if (choice !== null && !choice.ok) return refuse(choice.outcome);
+
+  // The sound follows the picture: MKV pairs VP9 and AV1 with Opus.
+  const sound = chooseSound(container, choice?.codec ?? video.codec, features);
+  const audio = planAudio(info, options, container, sameContainer, sizeMode, sound.codec);
   if (audio.mode === 'encode') {
-    const encoder = SOUND_ENCODER[audio.codec];
-    if (missingFeatures(features, [encoder]).length > 0) {
-      const label = SOUND_LABEL[audio.codec];
-      return refuse({
-        status: 'failed',
-        code: 'encoder-missing',
-        detail:
-          audio.codec === 'opus'
-            ? `This copy of ffmpeg cannot write ${label} sound (it has no ${encoder}), which WebM needs. Choose an MP4 format, or set Sound to Remove.`
-            : `This copy of ffmpeg cannot write ${label} sound (it has no ${encoder} encoder). Set Sound to Remove, or choose a WebM format.`,
-      });
-    }
+    if (sound.missing) return refuse(soundMissing(container, sound.codec));
+    if (sound.standIn) notes.push(standInNote(sound));
   }
   const base = {
     container,
@@ -522,10 +551,8 @@ export function planVideo(
     keepMetadata: options.keepMetadata,
   };
 
-  // ── Copy the picture as it is, when asked and when it fits ──
-  const copyAllowed = COPY_VIDEO[container];
-  const fits = sameContainer || copyAllowed === null || copyAllowed.has(video.codec);
-  if (options.quality === 'copy' && fits) {
+  // ── Copy the picture as it is ──
+  if (choice === null) {
     if (trimmed) notes.push('Cut at the nearest keyframe, so it may start a moment early.');
     return {
       ok: true,
@@ -542,7 +569,7 @@ export function planVideo(
         targetBytes: null,
         summary:
           audio.mode === 'encode'
-            ? `Picture copied without re-encoding; sound converted to ${audio.codec === 'aac' ? 'AAC' : 'Opus'}.`
+            ? `Picture copied without re-encoding; sound converted to ${SOUND_LABEL[audio.codec]}.`
             : 'Copied without re-encoding.',
         notes,
       },
@@ -550,8 +577,6 @@ export function planVideo(
   }
 
   // ── Encode the picture ──
-  const choice = chooseCodec(options, container, video, features);
-  if (!choice.ok) return refuse(choice.outcome);
   const { codec } = choice;
   if (options.quality === 'copy') {
     notes.unshift(

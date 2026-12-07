@@ -1,13 +1,11 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import {
-  DEFAULT_SETTINGS,
-  SettingsSchema,
-  type Settings,
-  type SettingsPatch,
-} from '@shared/settings';
+import { DEFAULT_SETTINGS, SettingsSchema, type Settings } from '@shared/settings';
 
-/** Preferences as a small JSON file in userData. Never holds secrets or file history. */
+/**
+ * Preferences as a small JSON file in userData. Never holds secrets or file
+ * history; the only path in it is the folder the file pickers open in.
+ */
 export class SettingsStore {
   private data: Settings = DEFAULT_SETTINGS;
   private writing: Promise<void> = Promise.resolve();
@@ -41,7 +39,7 @@ export class SettingsStore {
     return this.writing;
   }
 
-  async update(patch: SettingsPatch): Promise<Settings> {
+  async update(patch: Partial<Settings>): Promise<Settings> {
     this.data = {
       ...this.data,
       ...patch,

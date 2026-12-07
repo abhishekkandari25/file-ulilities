@@ -45,3 +45,13 @@ export const DEFAULT_OUTPUT_RULES: OutputRules = {
 export function partialPathFor(outputPath: string): string {
   return `${outputPath}.partial`;
 }
+
+/**
+ * `file-or-folder` tools: the folder written in place of `outputPath` when one
+ * file is not enough ("out/report.png" gives "out/report").
+ */
+export function folderPathFor(outputPath: string): string {
+  const slash = Math.max(outputPath.lastIndexOf('/'), outputPath.lastIndexOf('\\'));
+  const dot = outputPath.lastIndexOf('.');
+  return dot > slash + 1 ? outputPath.slice(0, dot) : outputPath;
+}

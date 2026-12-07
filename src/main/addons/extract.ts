@@ -1,6 +1,7 @@
 import { mkdir, open } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { configure, ERR_UNSAFE_FILENAME, ZipReader, type Entry } from '@zip.js/zip.js';
+import { isLink, safeRelativePath } from '../../engine/lib/archive-paths';
 import { fileSink, FileReader } from '../../engine/lib/zip-io';
 
 // Unpacks an add-on archive. The archive may be one the user picked from
@@ -25,35 +26,8 @@ export class ArchiveError extends Error {
   }
 }
 
-const RESERVED = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
-
-/**
- * The path an entry may be written to, relative to the destination and with
- * forward slashes, or null if its name must not be trusted: absolute, climbing
- * out with "..", or spelled in a way Windows would silently read differently.
- */
-export function safeRelativePath(name: string): string | null {
-  const slashed = name.replace(/\\/g, '/');
-  if (slashed === '' || slashed.startsWith('/') || /^[A-Za-z]:/.test(slashed)) return null;
-  const parts = slashed.split('/');
-  if (parts[parts.length - 1] === '') parts.pop(); // a folder's own entry ends in "/"
-  if (parts.length === 0) return null;
-  for (const part of parts) {
-    if (part === '' || part === '.' || part === '..') return null;
-    // Control characters, and characters Windows gives a meaning to.
-    // eslint-disable-next-line no-control-regex
-    if (/[\u0000-\u001f<>:"|?*]/.test(part)) return null;
-    if (part.endsWith(' ') || part.endsWith('.')) return null;
-    if (RESERVED.test(part)) return null;
-  }
-  return parts.join('/');
-}
-
-/** Unix archives mark a symbolic link in the file-type bits of an entry's mode. */
-function isLink(entry: Entry): boolean {
-  const madeOnUnix = entry.versionMadeBy >> 8 === 3;
-  return madeOnUnix && ((entry.externalFileAttributes >>> 16) & 0o170000) === 0o120000;
-}
+// The rules for names are shared with the Archives tool.
+export { safeRelativePath };
 
 export interface Extracted {
   /** Every file written, as a path relative to the destination, with forward slashes. */

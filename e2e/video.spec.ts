@@ -117,7 +117,7 @@ test('Open Add-Ons leads to ffmpeg, which installs from a file', async () => {
   );
   // Asked at install what it can do: the pinned build does everything.
   await expect(
-    card().getByText('H.264, H.265, AV1, VP9, AAC sound, Opus sound and HDR video as H.264.'),
+    card().getByText('H.264, H.265, AV1, VP9, AAC sound, Opus sound, HDR video as H.264 and MP3.'),
   ).toBeVisible();
   await expect(card().getByText('Cannot', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('video-2-installed.png') });
@@ -231,5 +231,5 @@ test('formats a copy of ffmpeg cannot write are greyed out, and the card says wh
 
   await nav('Add-Ons').click();
   await expect(card()).toContainText('AV1 (no libsvtav1).');
-  await expect(card()).toContainText('The Video tool greys these out.');
+  await expect(card()).toContainText('The Video and Audio tools grey these out.');
 });

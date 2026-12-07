@@ -1,5 +1,6 @@
 import { readdir, stat } from 'node:fs/promises';
 import { dirname, extname, join, relative } from 'node:path';
+import { acceptsExtension, type Accepts } from '@shared/tools/types';
 
 export interface ExpandedFile {
   path: string;
@@ -41,16 +42,15 @@ const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base'
  */
 export async function expandInputs(
   paths: readonly string[],
-  accepts: readonly string[],
+  accepts: Accepts,
   options: ExpandOptions,
 ): Promise<ExpandResult> {
-  const accepted = new Set(accepts.map((ext) => ext.toLowerCase()));
   const skipDirs = new Set(options.skipDirNames.map((name) => name.toLowerCase()));
   const maxFiles = options.maxFiles ?? 100_000;
   const result: ExpandResult = { files: [], unsupported: 0, truncated: false, skippedFolders: 0 };
 
   const addFile = async (path: string, relDir: string): Promise<void> => {
-    if (!accepted.has(extname(path).toLowerCase())) {
+    if (!acceptsExtension(accepts, extname(path))) {
       result.unsupported += 1;
       return;
     }

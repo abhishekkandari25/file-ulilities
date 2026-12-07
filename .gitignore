@@ -163,8 +163,10 @@ vite.config.ts.timestamp-*
 out/
 release/
 
-# Command-line engines fetched and checksum-verified by scripts/fetch-binaries.mjs
+# Command-line engines and data files fetched and checksum-verified by
+# scripts/fetch-binaries.mjs
 resources/bin/
+resources/tessdata/
 
 # Add-on files prepared by scripts/build-addon-mirror.mjs, and the upstream
 # downloads it caches. They are published as release assets, never committed.

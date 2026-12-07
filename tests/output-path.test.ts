@@ -114,6 +114,50 @@ describe('planOutputPath', () => {
     });
   });
 
+  describe('a file or a folder as the output (whichever the file needs)', () => {
+    const either = { inputPath: 'C:\\docs\\report.pdf', ext: '.png', fileOrFolder: true };
+
+    it('plans the file when neither name is taken', () => {
+      expect(plan(either)).toEqual({ ok: true, path: 'C:\\docs\\output\\report.png' });
+    });
+
+    it('treats a folder of that name as taken, and never replaces it', () => {
+      const existing = ['C:\\docs\\output\\report'];
+      for (const collision of ['overwrite', 'number'] as const) {
+        expect(plan({ ...either, rules: { collision } }, { existing })).toEqual({
+          ok: true,
+          path: 'C:\\docs\\output\\report (1).png',
+        });
+      }
+      expect(plan({ ...either, rules: { collision: 'skip' } }, { existing })).toEqual({
+        ok: false,
+        code: 'output-exists',
+        detail: 'An output folder already exists.',
+      });
+    });
+
+    it('replaces only a file of that name, when asked to', () => {
+      const existing = ['C:\\docs\\output\\report.png'];
+      expect(plan({ ...either, rules: { collision: 'overwrite' } }, { existing })).toEqual({
+        ok: true,
+        path: 'C:\\docs\\output\\report.png',
+      });
+      expect(plan({ ...either, rules: { collision: 'skip' } }, { existing })).toEqual({
+        ok: false,
+        code: 'output-exists',
+        detail: 'An output file already exists.',
+      });
+    });
+
+    it('numbers past a name another job holds as a folder', () => {
+      const reserved = ['C:\\docs\\output\\report', 'C:\\docs\\output\\report (1).png'];
+      expect(plan(either, { reserved })).toEqual({
+        ok: true,
+        path: 'C:\\docs\\output\\report (2).png',
+      });
+    });
+  });
+
   describe('never targets an original', () => {
     const world = { inputs: ['C:\\photos\\a.jpg'], existing: ['C:\\photos\\a.jpg'] };
 

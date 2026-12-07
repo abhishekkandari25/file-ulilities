@@ -6,6 +6,7 @@ import {
   type Outcome,
   type ToWorker,
 } from '@shared/engine-protocol';
+import type { ToolId } from '@shared/tools';
 import type { TaskEvents, TaskHandle, TaskRunner } from './task-runner';
 
 interface ActiveTask {
@@ -16,6 +17,18 @@ interface ActiveTask {
   killTimer?: NodeJS.Timeout;
   /** Process ids of command-line engines the worker is running for this task. */
   children: Set<number>;
+  /** Their file names, where the worker said, for the resource monitor. */
+  programs: Map<number, string>;
+}
+
+/** A worker as the resource monitor sees it. */
+export interface WorkerProcessInfo {
+  /** Its process id; undefined while it is starting. */
+  pid: number | undefined;
+  /** The tool whose task it is running, or null when idle. */
+  toolId: ToolId | null;
+  /** Command-line programs it is running for that task. */
+  helpers: Array<{ pid: number; program: string | undefined }>;
 }
 
 interface Slot {
@@ -84,10 +97,32 @@ export class WorkerPool implements TaskRunner {
     return count;
   }
 
+  /**
+   * Every worker and the programs it runs, for the resource monitor. Copies:
+   * nothing here changes what the pool does.
+   */
+  processes(): WorkerProcessInfo[] {
+    return [...this.slots].map((slot) => ({
+      pid: slot.proc.pid,
+      toolId: slot.active?.task.toolId ?? null,
+      helpers: [...(slot.active?.children ?? [])].map((pid) => ({
+        pid,
+        program: slot.active?.programs.get(pid),
+      })),
+    }));
+  }
+
   run(task: EngineTask, events: TaskEvents): TaskHandle {
     const slot = this.idleSlot() ?? this.spawn();
     clearTimeout(slot.idleTimer);
-    const active: ActiveTask = { task, events, sent: false, aborted: false, children: new Set() };
+    const active: ActiveTask = {
+      task,
+      events,
+      sent: false,
+      aborted: false,
+      children: new Set(),
+      programs: new Map(),
+    };
     slot.active = active;
     if (slot.ready) this.send(slot, active);
     return { abort: () => this.abort(slot, active) };
@@ -165,8 +200,13 @@ export class WorkerPool implements TaskRunner {
         break;
       case 'child':
         if (active && active.task.taskId === message.taskId) {
-          if (message.running) active.children.add(message.pid);
-          else active.children.delete(message.pid);
+          if (message.running) {
+            active.children.add(message.pid);
+            if (message.program) active.programs.set(message.pid, message.program);
+          } else {
+            active.children.delete(message.pid);
+            active.programs.delete(message.pid);
+          }
         }
         break;
       case 'result':

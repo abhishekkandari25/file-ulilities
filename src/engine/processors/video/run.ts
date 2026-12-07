@@ -1,5 +1,6 @@
 import type { Outcome } from '@shared/engine-protocol';
 import {
+  MP3_ENCODER,
   SOUND_ENCODER,
   SOUND_LABEL,
   TONEMAP_FILTERS,
@@ -23,6 +24,7 @@ const WRITES: Readonly<Record<string, string>> = {
       `${SOUND_LABEL[codec as VideoSoundCodec]} sound`,
     ]),
   ),
+  [MP3_ENCODER]: 'MP3',
 };
 
 /**

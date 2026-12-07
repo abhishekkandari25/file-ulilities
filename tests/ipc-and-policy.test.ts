@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_OUTPUT_RULES, OutputRulesSchema } from '@shared/output-rules';
 import { TOOLS } from '@shared/tools';
+import { acceptsExtension } from '@shared/tools/types';
 import { Args } from '../src/main/ipc/schemas';
 import { isAllowedUrl, isAppPageUrl, type UrlPolicy } from '../src/main/url-policy';
 
@@ -49,6 +50,21 @@ describe('tool manifests', () => {
     for (const preset of tool.presets) {
       expect(tool.optionsSchema.safeParse(preset.options).success).toBe(true);
     }
+  });
+
+  it.each(Object.values(TOOLS))('$id: takes every file, or a list of extensions', (tool) => {
+    if (tool.accepts === 'any') return;
+    expect(tool.accepts.length).toBeGreaterThan(0);
+    for (const ext of tool.accepts) expect(ext).toMatch(/^\.[a-z0-9]+$/);
+    expect(new Set(tool.accepts).size).toBe(tool.accepts.length);
+  });
+
+  it('matches extensions whatever their case, and every one for a tool that takes any', () => {
+    expect(acceptsExtension(['.pdf'], '.PDF')).toBe(true);
+    expect(acceptsExtension(['.pdf'], '.pdfx')).toBe(false);
+    expect(acceptsExtension(['.pdf'], '')).toBe(false);
+    expect(acceptsExtension('any', '.anything')).toBe(true);
+    expect(acceptsExtension('any', '')).toBe(true);
   });
 });
 

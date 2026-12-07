@@ -6,7 +6,7 @@
  * This file must stay free of runtime imports other than constants: it is
  * shared with the sandboxed window.
  */
-export const ADDON_IDS = ['ffmpeg', '7zip'] as const;
+export const ADDON_IDS = ['ffmpeg', '7zip', 'libreoffice'] as const;
 export type AddonId = (typeof ADDON_IDS)[number];
 
 /**
@@ -53,6 +53,11 @@ export interface AddonInfo {
   ownHint: string;
   /** Absent when no download is offered for this operating system. */
   download: AddonDownload | null;
+  /**
+   * Set when the user's own copy is the only way to get it, on every system:
+   * why there is nothing to download or import. The card says this instead.
+   */
+  ownOnly?: string;
 }
 
 export interface InstalledAddon {

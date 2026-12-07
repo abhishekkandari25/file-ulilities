@@ -2,15 +2,15 @@
 
 A desktop app for bulk file jobs — compress, resize and convert images, combine
 them into a PDF, remove a password you know from documents or put one on them,
-watermark PDFs and pictures, shrink, merge and split PDFs, compress, convert, crop
-and cut videos — that does
-all of its work on your own computer. No uploads, no telemetry, no account.
+watermark PDFs and pictures, shrink, merge and split PDFs or turn their pages into images, make scans searchable, compress, convert, crop
+and cut videos or join clips, convert and cut sound or take it out of videos, make ZIP archives
+and unpack any archive — that does all of its work on your own computer. No uploads, no telemetry, no account.
 
 Built with Electron, React, TypeScript and Tailwind CSS. MIT licensed.
 
-> **Status: early.** Images, Unlock, Protect, Watermark, PDF (compress, merge, pages), Video and the
-> Add-On Manager work today. Audio is planned and appears in the app as "Soon". There are no
-> installers yet; run it from source.
+> **Status: early.** Images, Unlock, Protect, Watermark, PDF (compress, merge, pages, images, make searchable), Video
+> (convert, join), Audio, Archives, Spreadsheets and the Add-On Manager work today. There are no installers yet; run it from
+> source.
 
 ## What works today
 
@@ -43,6 +43,12 @@ its own, or combine them.
   file keeps its format and dimensions.
 - **Resize** — fit a box or scale by percentage; crop to an aspect ratio, anchored
   on the centre or on the subject.
+- **Rotate** — turn 90° either way or 180°, and mirror left to right or top to
+  bottom, as the picture is seen (a photo is put upright first). Crop and resize
+  then apply to the turned picture. Animations are turned frame by frame.
+- **Adjust** — brightness and contrast, from -100 to 100. They change lightness
+  only, so colours keep their hue, transparency is left alone and areas made
+  white for JPEG stay white. At 0 the file comes out exactly as before.
 - Metadata (EXIF, GPS) is removed by default. Orientation is applied to the
   pixels first, so photos do not come out sideways.
 - Presets: Compress, Convert, Web, Email, ≤ 100 KB, Lossless.
@@ -209,18 +215,153 @@ original is left as it is.
 - A split never replaces an existing folder: a second split of the same file
   goes to a numbered folder beside the first.
 
+**PDF → To images**
+
+- Draws each page as a PNG (every pixel kept) or a JPEG (smaller; quality
+  1-100) at 72, 150 or 300 DPI. A page is drawn as a viewer shows it, with its
+  notes and filled-in form fields, on white.
+- All pages by default, or only those typed in the same way as under Pages
+  (`1-3, 5, 8-last`).
+- One page gives one image named after the PDF (`report.png`). More give a
+  folder named after it with one image per page, numbered so they sort
+  (`report/page-001.png` for a PDF of 100 pages or more).
+- Drawn by [PDFium](https://pdfium.googlesource.com/pdfium/), the PDF engine in
+  Chrome, built as WebAssembly and shipped inside the app: nothing to install.
+- PDFs are treated as untrusted. A page that would be over 100 million pixels
+  (or 65,500 on a side) at the chosen resolution is drawn smaller, and its row
+  says so. A PDF over 500 MB is not opened, at most 10,000 pages are drawn at a
+  time, and the disk is checked for room first.
+- A PDF that needs a password to open, or limits printing or copying, is left
+  to Unlock: an image would keep none of its limits.
+
+**PDF → Office → PDF** (with your own [LibreOffice](#libreoffice))
+
+- Turns Word (.doc, .docx, .docm, .dot, .dotx), PowerPoint (.ppt, .pptx, .pptm,
+  .pps, .ppsx), RTF and OpenDocument text and presentations (.odt, .odp) into
+  PDFs, one each with the same name (`report.docx` → `output/report.pdf`). The
+  row says how many pages it has: "12 pages."
+- What a file is decides, not its name: a spreadsheet, a ZIP archive or a PDF
+  named `.docx` is turned away before LibreOffice is started.
+- **Laid out by LibreOffice,** so a page can differ a little from Word or
+  PowerPoint. A font that is not on the computer is replaced by a similar one
+  (one with the same letter widths where LibreOffice has it, such as Carlito
+  for Calibri), which can move line and page breaks. The PDF does not say
+  which fonts were replaced; install the fonts for an exact match.
+- **A file with a password is skipped** ("Has a password. Unlock it first.")
+  without starting LibreOffice, so LibreOffice never sits waiting for one. A
+  Word or PowerPoint password is found by reading the file, an OpenDocument
+  one in the package's list of encrypted parts. A file Office encrypted with
+  its own built-in password (as it does for "read-only recommended") is
+  decrypted and converted. Remove a password with Unlock (Word and
+  PowerPoint) or in LibreOffice, then convert the copy without it.
+- **A private LibreOffice for each file.** Every conversion starts LibreOffice
+  with a private, throwaway profile in the temporary folder, never your own:
+  your LibreOffice settings, recent files and trusted folders are never read or
+  changed, and LibreOffice can be open while the tool runs. The file is copied
+  into a private folder, converted there, and the PDF is checked (not empty,
+  really a PDF, opens) before it is written beside its final name as
+  `.partial` and renamed into place. The private folder is removed whatever
+  happens.
+- **Documents are treated as untrusted:**
+  - **Macros never run.** The profile sets macro security to "very high" with
+    no trusted folders and macros switched off. A test proves it with a
+    document whose macro writes a file and is bound to opening it and to every
+    event a PDF export could set off: opened by LibreOffice with a profile that
+    allows macros, it does write the file (so the test document works);
+    converted by the tool, it never does; opened with the tool's profile, it
+    has not after 30 seconds.
+  - **Nothing is fetched from the internet.** Links are never updated as a
+    document opens, and every web address goes to a proxy that is nowhere
+    (port 9 of the computer itself), with no exceptions. A test proves it with
+    documents (.odt, .docx, .odp, .rtf) whose pictures, background, frame,
+    section, object, template and fields link to a web server on the computer:
+    LibreOffice with a plain profile requests them; converted by the tool, the
+    server gets no request at all. Update checks, crash reports, Java and
+    OpenCL are switched off too.
+  - **Links to other computers are refused.** A path such as
+    `\\server\share\picture.png` (or `smb://`, WebDAV and the like) is opened
+    as a file, logging in to that computer as you, and no proxy covers that. So
+    the tool reads a document before converting it and refuses one whose
+    pictures, objects, sections, templates or fields point at another computer,
+    however the address is written (encoded, split across pieces of a field).
+    Hyperlinks are kept: they are only followed if someone clicks them in the
+    PDF.
+  - **What is not covered,** honestly: the old binary formats (.doc, .ppt) are
+    not read for such links, since that cannot be done reliably without reading
+    them as Word does; a network drive mapped to a letter (`Z:\`) looks like
+    this computer and is not caught; Java being off, and the checks of a
+    digitally signed document's certificate (which can go online to see whether
+    it was revoked), are set but not proven by a test.
+- **Limits.** Files up to 500 MB. LibreOffice gets 3 minutes for a file up to
+  10 MB and one more minute for every further 10 MB, at most 15; past that it
+  is stopped and the row says so. Stop stops it at once. A file LibreOffice
+  cannot read, a crash, or an empty or damaged PDF fails that row only.
+- **Two files at a time.** Each LibreOffice takes about 350 MB at its peak. On
+  a 4-core, 8-thread laptop, six small files took 21.5 s one at a time,
+  13 to 16 s two at a time, 13 s three and 12 s four at a time: two gets most
+  of the gain, and each one more costs another 350 MB. A small file takes 4 to
+  5 seconds, most of it LibreOffice starting. The row shows a moving bar while
+  it converts, since LibreOffice says nothing about how far along it is.
+
+**PDF → Make searchable**
+
+- Reads the text in scanned PDFs and in photos of pages, and adds it as an
+  invisible layer, so the text can be searched, selected and copied. Each file
+  gets a new PDF (`scan.pdf` → `output/scan.pdf`, `receipt.jpg` →
+  `output/receipt.pdf`).
+- **PDFs keep everything they had.** Nothing is redrawn: the text is appended to
+  the original file as an update, so the new copy is the original plus a small
+  layer of text, and looks exactly like it. The text sits over the words as
+  they appear, also on pages that are turned, cropped or use an unusual unit.
+- Pages that already have text are left alone, and the row says how many:
+  "Added text to 8 of 10 pages; 2 already had text." A PDF in which every page
+  has text is left out as "Already searchable".
+- **Images** (JPEG, PNG, TIFF with all its pages, WebP, GIF, AVIF, HEIC, BMP)
+  become a PDF with one page each, sized from the image's own resolution (or to
+  fit A4 when it has none), and the camera's orientation applied. A JPEG is put
+  in as it is, not re-compressed; other images are stored losslessly.
+- **Languages.** English comes with the app. Up to four can be chosen at once,
+  the first being the one read best; each one more makes reading slower. Other
+  languages are free [add-ons](#add-ons) of a few megabytes each, and only
+  installed ones can be chosen. If one chosen earlier has since been removed, the
+  tool says so and waits until another is chosen. Scans should be the right way
+  up, unless the Page orientation add-on is installed: then pages that are
+  sideways or upside down are turned before they are read.
+- Read by [Tesseract](https://github.com/tesseract-ocr/tesseract) 5, built as
+  WebAssembly ([tesseract.js](https://github.com/naptha/tesseract.js)) and shipped
+  inside the app. On a recent laptop it reads a full A4 page in 2 to 4 seconds
+  (a very dense one in up to 9), three files at once. Each file in progress
+  takes about 130 MB for Tesseract, and with the page being read and the PDF
+  itself, 350 MB for a 20 MB scan; that stays level however many pages it has.
+  Progress moves page by page, and Stop stops at once.
+- **Nothing goes online while it reads.** Text recognition runs in worker threads
+  in which every way of reaching the network is replaced by one that refuses, and
+  it is handed only the language files of the task. A test checks that no
+  attempt is made.
+- A PDF with a password, or protected against changes, is left to Unlock. A
+  digitally signed PDF is left as it is, since added text would break the
+  signature. A PDF over 300 MB or 2,000 pages, or an image over 250 megapixels,
+  is not read; a page that would be over 40 million pixels at 300 DPI is read
+  smaller.
+
 **Video** (with the [ffmpeg add-on](#add-ons))
 
 Takes MP4, MOV, MKV, WebM, AVI, WMV, MTS/M2TS, MPEG, 3GP and FLV. One video is
 worked on at a time, with every core; the other tools keep running beside it.
+Convert and Join take turns rather than encode at once: a join started during a
+conversion waits for the video being converted, then the next video waits for the
+join, and the one waiting says so.
 
-| Save as               | Codec           | Notes                                                              |
-| --------------------- | --------------- | ------------------------------------------------------------------ |
-| Same as original      | each file's own | MP4, MOV, MKV and WebM stay as they are; the rest become H.264 MP4 |
-| MP4 · H.264           | H.264           | plays everywhere                                                   |
-| MP4 · H.265           | H.265 (HEVC)    | about half the size; tagged so Apple devices play it               |
-| MP4 · AV1, WebM · AV1 | AV1 (SVT-AV1)   | smallest, slowest to make                                          |
-| WebM · VP9            | VP9             | for websites                                                       |
+| Save as                          | Codec           | Notes                                                              |
+| -------------------------------- | --------------- | ------------------------------------------------------------------ |
+| Same as original                 | each file's own | MP4, MOV, MKV and WebM stay as they are; the rest become H.264 MP4 |
+| MP4 · H.264                      | H.264           | plays everywhere                                                   |
+| MP4 · H.265                      | H.265 (HEVC)    | about half the size; tagged so Apple devices play it               |
+| MP4 · AV1, WebM · AV1, MKV · AV1 | AV1 (SVT-AV1)   | smallest, slowest to make                                          |
+| WebM · VP9                       | VP9             | for websites                                                       |
+| MOV · H.264, MOV · H.265         | H.264, H.265    | for Apple devices and video editors; H.265 tagged for Apple        |
+| MKV · H.264, MKV · H.265         | H.264, H.265    | for VLC and other computer players                                 |
+| MKV · VP9                        | VP9             | for computer players                                               |
 
 - **Quality** — High, Balanced or Small (constant quality: each file gets the
   size its content needs); **Fit a file size**, for example "≤ 25 MB", in two
@@ -235,8 +376,9 @@ worked on at a time, with every core; the other tools keep running beside it.
   out upright.
 - **Cut** — one start and end for the whole batch, typed as "1:30" or "90". A
   copied cut starts at the nearest keyframe, so it may begin a moment early.
-- **Sound** — kept (copied when it fits), made smaller, or removed. WebM gets
-  Opus, everything else AAC.
+- **Sound** — kept (copied when it fits), made smaller, or removed. WebM, and
+  MKV with VP9 or AV1, get Opus; everything else AAC. An MKV gets the other one
+  when the installed ffmpeg lacks it, and its row says so.
 - Metadata (location, dates, camera) is removed by default; each track's language
   is kept. HDR stays HDR in H.265, AV1 and VP9, and is converted to standard range
   for H.264. Subtitles are kept from MKV to MKV only, and the row says when they
@@ -255,6 +397,172 @@ worked on at a time, with every core; the other tools keep running beside it.
   the container takes instead (its row says so). Changing the format, or
   installing a fuller ffmpeg, makes the main button try those rows again.
 
+**Join clips** (the Join tab of the Video page)
+
+- Joins every clip in the list into one video, in the order of the list. Drag a
+  row by its handle, use its arrows, or sort the list. It needs two clips or more.
+- The format comes from the same list as Convert, greyed out the same way.
+  "Same as original" is not offered, since the file is named before any clip is
+  read.
+- Clips that match each other (video codec, size, frame rate, colour format,
+  orientation and sound format) are joined as they are, without re-encoding,
+  when the container can hold their codecs. The chosen codec is then not used:
+  matching H.264 clips stay H.264 in an MKV or MOV, and the result says so
+  ("Joined without re-encoding, so it keeps the clips’ H.264.").
+- Otherwise every clip is re-encoded at high quality. Each is fitted into the
+  first clip's frame with black bars, never stretched or cropped, at the first
+  clip's frame rate, and the sound is brought to one rate and layout. A clip with
+  no sound gets silence of its own length.
+- A re-encode takes one clip at a time. Each clip becomes a segment in the
+  join's `.partial` folder: its picture is encoded, its sound is kept lossless
+  (24-bit FLAC), and both are cut to the same exact length. One last pass puts
+  the segments together, copying the picture and encoding the sound once, so
+  there is no gap or click where two clips meet. Memory stays the same however
+  many clips there are: about 85 MB for small clips and 720 MB at 1080p. When
+  every clip was opened at once, 60 small clips took 455 MB and 30 at 1080p took
+  1.4 GB. In exchange, a long list of very short clips takes longer, since each
+  clip starts its own encoder.
+- The result says which happened, for example "Joined without re-encoding." or
+  "Re-encoded, because the clips differ in size." Each row says what changed for
+  that clip.
+- Location and other metadata are removed; the sound's language is kept. Only
+  each clip's first sound track goes in, and subtitles are left out.
+- The list of clips that ffmpeg reads is written in the join's own `.partial`
+  folder, and every entry in it may only be a local video file. A file name with
+  a line break cannot go in such a list, so those clips are re-encoded instead;
+  so are all clips with an ffmpeg older than 5.0.
+- The free space needed is checked first, the segments of a re-encode included.
+  Nothing is left behind when a join is cancelled or fails, and a clip that
+  cannot be re-encoded is named in its own row. There is no limit on the number
+  of clips.
+- A join never runs beside a conversion on the Convert tab: it starts once the
+  video being converted is done, and the bar says that it is waiting.
+
+**Audio** (with the [ffmpeg add-on](#add-ons))
+
+Takes MP3, WAV, M4A/M4B, AAC, FLAC, OGG, Opus, WMA, AIFF, AMR, MKA, CAF and AC3,
+and every video the Video tool takes, for its sound.
+
+| Save as   | Small / Standard / High | Notes                                         |
+| --------- | ----------------------- | --------------------------------------------- |
+| MP3       | 128 / 192 / 320 kbps    | plays everywhere; 48 kHz at most              |
+| M4A (AAC) | 96 / 160 / 256 kbps     | a little smaller than MP3 at the same quality |
+| WAV       | —                       | 16-bit, at the file's own sample rate         |
+
+- **Cut** — one start and end for the whole batch, typed as "1:30" or "90", as
+  in Video. A file that ends before the cut starts is left out, and its row says
+  so.
+- **Even out loudness** — a switch. Each file is measured first, then raised or
+  lowered as a whole to -16 LUFS, with peaks kept under -1.5 dB (EBU R128, the
+  level streaming services and podcasts aim for), so a batch plays at one level.
+  It takes two passes, so about twice as long. A silent file is left as it is.
+  When raising a file evenly would push its peaks too high, ffmpeg narrows the
+  gap between its loud and quiet parts instead, and may fall short of -16; the
+  row says so, and how loud the copy came out (the second pass's own report,
+  so it is right for whichever ffmpeg is installed: ffmpeg 9 also does this for
+  a file with no loudness range at all, such as a steady tone).
+- **From a video** — its first sound track, without the picture. A video with no
+  sound is left out, and its row says so.
+- **Tags** — title, artist, album, album artist, composer, genre, date, track,
+  disc and copyright are kept; anything else, such as a video's location or
+  dates, is not. A cover picture (JPEG or PNG) is kept in MP3 and M4A; WAV cannot
+  hold one.
+- Only real sound and video files are opened: a playlist dressed up as an `.mp3`
+  is refused.
+- An ffmpeg built without the MP3 encoder (LAME) has MP3 greyed out, with the
+  reason; a file asked for as MP3 anyway is refused before any work starts.
+
+**Archives → Create ZIP**
+
+Every file in the list, in the order shown, as one ZIP archive. Takes any kind
+of file.
+
+- A folder you add keeps its folders inside the ZIP; files added on their own go
+  at the top. Two files with the same name (ignoring letter case, as Windows and
+  macOS do) become "name.txt" and "name (2).txt", and the second row says so.
+- Empty folders are not carried into the ZIP: the list holds files, not folders.
+- Files are read from the disk and written to it as they go, so a ZIP larger than
+  the computer's memory is fine; past 4 GB, or 65,535 files, it becomes a ZIP64
+  archive, which every current unzip tool opens.
+- Names are written in UTF-8, so accents and other scripts survive, and each file
+  keeps its modification time.
+- Pictures, videos, archives and Office files are compressed already: they are
+  stored as they are, which is faster and costs nothing in size.
+
+**Archives → Extract** (all but ZIP with the [7-Zip add-on](#add-ons))
+
+Unpacks ZIP, 7z, RAR, TAR, GZ/TGZ, BZ2/TBZ2, XZ/TXZ, ZST, LZMA, ISO, CAB and a
+few older kinds, each into a new folder named after the archive. ZIP is opened by
+the app itself; a ZIP packed with an unusual method (BZip2, LZMA) needs the
+add-on too. A compressed TAR (`photos.tar.gz`) comes out as its files, not as a
+TAR, in a folder called `photos`.
+
+- **Nothing in an archive is trusted.** It is read in full before anything is
+  written: names that lead outside its folder (`../`, absolute paths) or links
+  anywhere in it, and the whole archive is refused. 7-Zip would quietly write
+  such a file somewhere else than the archive says; the app does not let it.
+- An archive whose files unpack to more than it says (a "zip bomb") is stopped as
+  soon as it overshoots, and nothing is kept. One that would not fit on the disk
+  is refused before it starts. More than a million entries is refused.
+- Names Windows cannot hold (`:`, `?`, a trailing dot, `CON`…) get a `_`, and two
+  names that differ only in letter case are numbered; the row says so.
+- **Passwords.** An archive with a password opens with the ones you type above
+  the list: one or several, each tried exactly as typed, and files in one archive
+  may each have a different one. Every protected file has to open (each is
+  decrypted in full and checked first), or nothing is kept. The row says
+  **Locked** when no password is typed and **Wrong password** when none fits;
+  type another and press Enter. Like Unlock's, the passwords stay in memory:
+  never saved, logged or put on a command line, and forgotten when you quit.
+- The folder is built as `<name>.partial` and renamed when it is complete, so a
+  stopped or failed extraction leaves nothing behind. The archive is only read.
+
+**Spreadsheets**
+
+Takes Excel workbooks (.xlsx, .xlsm, .xls) and CSV files, and saves each as CSV or
+as an Excel workbook (.xlsx).
+
+- **Workbook → CSV** — every sheet that holds something. One such sheet gives
+  `name.csv`; several give a folder `name` with one CSV per sheet, named after the
+  sheet (characters Windows cannot hold become `_`). Hidden sheets are included,
+  and the row says so. Each CSV starts at cell A1.
+- **CSV files are written** in UTF-8 with a byte order mark, so Excel reads accents
+  right, with commas and Windows line ends, and quoted where needed (RFC 4180).
+- **Text cannot run as a formula** (**Stop text from running as a formula**, on until
+  unticked, CSV only). A spreadsheet program runs a CSV cell that starts with `=`,
+  `+`, `-` or `@` as a formula, and a formula can fetch from the internet or start
+  a program. Such a cell (also one starting with a tab or a line break, or with a
+  full-width `＝ ＋ － ＠`) gets an apostrophe in front, so it is shown as text; the
+  apostrophe stays visible in the cell. Numbers such as `-5` and cells of only
+  dashes are left as they are, and the row says how many cells changed. An .xlsx
+  needs none of this: its text cells are text, never formulas.
+- **Values only.** A formula gives the value it last showed; it is never worked
+  out again. Numbers keep every digit Excel stored, and dates are written as
+  `2026-03-01` or `2026-03-01 14:30:00`. Formatting, charts, pictures, comments and
+  macros are not kept, in a CSV or in a new .xlsx; an .xlsm loses its macros.
+- **CSV → workbook** — UTF-8 (with or without a byte order mark) and UTF-16 with
+  one are read as they are; anything else as Windows-1252, and the row says so. The
+  separator (comma, semicolon or tab) is worked out from the file, or taken from a
+  first line such as `sep=;`. Plain numbers become numbers. Numbers with leading
+  zeros or more than 15 digits stay text, and so does anything that could be read
+  two ways (a decimal comma, a date), so the conversion changes nothing. Text that
+  starts with `=` stays text, never a formula.
+- **Cleanup**, each off until ticked: **Trim spaces** at either end of a cell,
+  non-breaking ones too; **Drop blank rows**; **Remove duplicate rows**, those the
+  same in every cell as one above them (the first is kept). Trimming comes first.
+  The row says what changed, e.g. "2 sheets. Removed 12 blank rows and 3 duplicates."
+- A file already in the format chosen, with no cleanup ticked, is left as it is,
+  and its row says **Nothing to do**. A CSV kept as CSV is read first when
+  formulas are being stopped, and written again only if a cell needed it.
+- **Limits.** Files up to 100 MB (50 MB for .xls) and 5,000,000 filled cells; a
+  sheet may span at most 50,000,000 cells from A1. A new .xlsx keeps to Excel's own
+  limits (1,048,576 rows, 16,384 columns, 32,767 characters in a cell). A workbook
+  is checked before it is read: one whose parts unpack to more than they say (a
+  "zip bomb"), to more than 300 MB in all, or point at each other in a loop is
+  refused, and its row says why.
+- A workbook with a password is left to Unlock. Each copy is written beside its
+  final name and renamed when complete, so a stopped or failed run leaves nothing
+  behind.
+
 **The queue**
 
 - Drop files or whole folders (scanned recursively), or choose them. Each row
@@ -269,6 +577,37 @@ worked on at a time, with every core; the other tools keep running beside it.
 - **Pause** stops starting new files and lets the ones in flight finish.
   **Cancel** aborts them, deletes anything half-written and puts them back in the
   queue.
+
+## Resource monitor
+
+The bottom of the side bar shows how much of the computer the app is using right
+now, for example "CPU 12% · 640 MB". Click it for the last minute as two small
+charts, and a breakdown: this window, the app core, graphics, background
+services, each worker and what it is working on, and the programs those workers
+run ("ffmpeg for Video Join", "7-Zip for Archives").
+
+- **Processor** is a share of the whole computer, all cores together, the way
+  Task Manager counts it: a program keeping one core of eight busy shows 12.5%,
+  so the total never passes 100%. It comes from each process's CPU time between
+  two readings, so a process shows "—" until its second reading.
+- **Memory** is what the app holds for itself, without libraries shared with the
+  rest of the system. On Windows that is private memory, the figure Chromium
+  calls the memory footprint and Task Manager shows as "Commit size". It counts
+  memory set aside whether or not it is in RAM right now, so it reads higher than
+  Task Manager's default "Memory" column. On Linux it is the process's own pages,
+  in RAM or swapped out. On macOS it is resident memory, which counts shared
+  libraries too and so reads a little high.
+- **Helper programs** are found only through the workers that started them, and
+  read in place: kernel32 on Windows (through the bundled
+  [koffi](https://koffi.dev/), no program started), `/proc` on Linux, and one
+  `ps` per reading on macOS.
+- **It costs next to nothing, and only while you can see it.** Readings are taken
+  every 2 seconds, every second while the breakdown is open, and not at all while
+  the window is minimised or hidden. Measured on an 8-core Windows machine the
+  whole app uses about 0.06% of the computer more with the readout on, 0.12% with
+  the breakdown open.
+- **Nothing is kept or sent.** The last minute lives in memory and is dropped
+  when the window is hidden; nothing is written to disk, logged or sent anywhere.
 
 ## Privacy and safety
 
@@ -288,8 +627,10 @@ These are enforced in code and checked by tests, not just promised:
 - **No half-written files.** Outputs are written to `<name>.partial` and renamed
   when complete.
 - **No history.** The queue is forgotten when you quit. Only preferences are
-  saved (`settings.json` in the app's user-data folder).
-- **Passwords stay in memory.** What you type under Unlock or Protect is never saved, logged
+  saved (`settings.json` in the app's user-data folder), along with the folder
+  you last added files from, so that Add files and Add folder open there next
+  time.
+- **Passwords stay in memory.** What you type under Unlock, Protect or Extract is never saved, logged
   or put on a command line (the PDF and archive engines read it from standard
   input), and is cleared when the window closes.
 - **A sandboxed UI.** The window has no Node.js access (`contextIsolation`,
@@ -300,17 +641,20 @@ These are enforced in code and checked by tests, not just promised:
 ## Add-ons
 
 Some engines are too large, or too differently licensed, to ship inside the app.
-There are two:
+There are three:
 
-- **ffmpeg** (with ffprobe), which the Video tool uses, and the Audio tool will.
+- **ffmpeg** (with ffprobe), which the Video and Audio tools use.
   GPL.
-- **7-Zip**, which Unlock uses to open RAR and 7z archives. LGPL, with a
+- **7-Zip**, which Unlock uses to open RAR and 7z archives, and Archives to
+  unpack everything but a ZIP. LGPL, with a
   restriction on its RAR code: that code may not be used to re-create RAR's own
   compression method.
+- **LibreOffice**, which PDF → Office → PDF uses. MPL-2.0. Only ever your own
+  copy: see [LibreOffice](#libreoffice) below.
 
 Each is a separate program under its own licence; the app runs it and stays MIT.
 
-There are three ways to get one, all on the Add-Ons page:
+There are three ways to get ffmpeg or 7-Zip, all on the Add-Ons page:
 
 - **Download and install.** The only thing in the app that goes online, and only
   when you press the button. The page shows what will be fetched, from which
@@ -348,7 +692,7 @@ How the download is kept honest:
 
 ffmpeg downloads are offered for Windows and Linux (x64 and arm64). On macOS,
 install ffmpeg yourself and use your own copy. `brew install ffmpeg-full` has
-everything the Video tool uses; the plain `brew install ffmpeg` has all of it but
+everything the Video and Audio tools use; the plain `brew install ffmpeg` has all of it but
 one, turning HDR video into standard-range H.264 (it is built without zimg). A
 Mac app started from the Finder does not see the shell's PATH, so the app looks
 in `/opt/homebrew/opt/ffmpeg-full/bin`, `/opt/homebrew/bin`, their `/usr/local`
@@ -358,6 +702,65 @@ picker there.
 project's own builds. So far only the Windows x64 downloads have been installed
 and run. For a 7-Zip of your own, take the build from 7-zip.org: the one Homebrew
 installs is built without the RAR decoder and is not accepted.
+
+### LibreOffice
+
+LibreOffice is only ever your own copy. It is about 350 MB, too large for the
+app to download and keep for you, so its card has no download or import button
+and links nowhere by itself: install it from
+[libreoffice.org](https://www.libreoffice.org) (or with
+`winget install TheDocumentFoundation.LibreOffice` on Windows,
+`brew install --cask libreoffice` on a Mac), then choose it on the Add-Ons page.
+
+- **Found where its installers put it:** on Windows, `LibreOffice\program` in
+  Program Files (64-bit and 32-bit); on macOS, `/Applications/LibreOffice.app`
+  and the one in your own Applications folder; on Linux,
+  `/usr/lib/libreoffice/program`, `/usr/lib64/…`, `/usr/local/lib/…`,
+  `/opt/libreoffice*/program` (newest first) and `soffice` on your PATH. A copy
+  found is offered with "Use it"; anything else is chosen with "Use my own
+  copy…" (`soffice.exe` in the `program` folder on Windows, the app itself on a
+  Mac, `soffice` on Linux).
+- **What is run is the program itself** (`soffice.bin`; on a Mac
+  `Contents/MacOS/soffice`), not the launcher you choose, which starts it as a
+  child of its own: stopping the launcher, as Stop and the time limit do, would
+  leave LibreOffice converting. Its version is what `soffice.bin --version`
+  prints; the launcher on Windows prints nothing.
+- **26.8.3 or newer.** It is handed documents from anywhere, and earlier
+  versions have published flaws a document can use as it is opened (see
+  LibreOffice's [security advisories](https://www.libreoffice.org/about-us/security/advisories/)).
+  An older copy is refused with its version and the one needed. A
+  distribution's own package often lags behind; take one from libreoffice.org.
+- **The Snap and Flatpak packages are refused.** They run in a sandbox of their
+  own, which cannot read the private folders the app converts in and cannot be
+  stopped reliably.
+
+### Languages and page orientation
+
+Make searchable reads English out of the box. Two more kinds of add-on are data
+files it reads, not programs, the same on every system, and are offered one at a
+time on the Add-Ons page:
+
+- **Text recognition languages.** Every language of Tesseract's "fast" language
+  data: 122 of them, from 0.4 to 12 MB each (most are 1 to 5 MB). All are offered
+  because which languages people's scans are in cannot be guessed, and each costs
+  nothing until it is downloaded. The "fast" data is a little less accurate than
+  Tesseract's larger "best" data, but several times smaller and quicker. Left
+  out: English (it comes with the
+  app), `equ` (the equations data of Tesseract's older engine, not a language),
+  and `frk`, which is only a link to another file in that repository.
+- **Page orientation** (`osd.traineddata`, 10 MB). With it, pages that are
+  sideways or upside down are turned the right way before they are read.
+
+Each is downloaded, or imported from a file (several at once, each named after
+its language, such as `deu.traineddata`), in the same way as the programs: the
+SHA-256 of every file is pinned in `src/main/addons/catalog.json`, the download
+goes through the same narrow gate, and a file that does not match is deleted. An
+imported file is matched by its fingerprint whatever its name; one that matches
+none is installed only if you say so, and only after its header has been checked
+to be Tesseract language data. Removing one deletes its file. The files come
+from the [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)
+repository at a pinned commit, mirrored unchanged in this repository's
+releases. They are Apache-2.0.
 
 ## Run it from source
 
@@ -371,7 +774,18 @@ npm run dev      # start the app with hot reload
 `npm install` fetches the official qpdf build for your platform into
 `resources/bin/` and checks it against a SHA-256 hash pinned in
 `scripts/binaries.json`. That is a build-time download; the app itself never
-goes online. Run `npm run fetch:binaries` to repeat it.
+goes online. Run `npm run fetch:binaries` to repeat it. It fetches Tesseract's
+English language data (4 MB, for Make searchable) into `resources/tessdata/` in
+the same way, pinned in `scripts/bundled-data.json`.
+
+SheetJS (the `xlsx` package, which the Spreadsheets tool uses) comes from the
+SheetJS CDN, `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`, not from the
+npm registry: SheetJS publishes its current releases only there, and the last
+one on the registry (0.18.5) has known security flaws that were fixed later.
+`package-lock.json` pins the tarball's sha512, and `.npmrc` sets
+`allow-remote=root`, because npm 12 refuses a dependency given as a URL unless the
+project allows it (`root` allows this package.json's own, nothing deeper). It is
+bundled with the app; nothing is fetched while it runs.
 
 | Command                               | What it does                                       |
 | ------------------------------------- | -------------------------------------------------- |
@@ -438,6 +852,15 @@ and the bytes behind it never change.
    (it is skipped unless asked for, because it goes online).
 5. Commit `catalog.json` and `addon-sources.json`, and release the app.
 
+The language data (`tessdata`) works the same way, with files instead of
+archives. Its entry in `addon-sources.json` names the upstream repository and
+commit; `node scripts/build-addon-mirror.mjs --addon=tessdata --pin` lists that
+commit's files from GitHub and pins each one's size and SHA-256 (after checking
+it against the Git blob id), and the same command without `--pin` copies them,
+checked, into `release-addons/<release>/` with the licence, `SOURCE.txt` and
+`SHA256SUMS.txt`. `--files=deu,osd` limits it to a few, for tests. Attach the
+`.traineddata` files and those three as they are (about 340 MB in all).
+
 ffmpeg is GPL software and 7-Zip is LGPL. Whoever publishes these files is
 redistributing them, and has to keep the licence text and the pointer to the
 source code that the script puts in each archive and in the release notes.
@@ -453,12 +876,13 @@ run again.
 renderer (sandboxed React)  ⇄  preload (window.api)  ⇄  main  ⇄  pool of utility processes
    UI, mirrors the queue        narrow typed bridge      queue, files,     one task each:
                                                          IPC, security,    sharp, pdf-lib,
-                                                         passwords         qpdf, zip.js
+                                                         passwords         qpdf, PDFium, zip.js
 ```
 
 - **`src/main`** owns the queue and the batch state machine
   (`jobs/job-manager.ts`), decides where outputs go (`files/output-path.ts`),
-  validates IPC (`ipc/`), and locks the app down (`security.ts`).
+  validates IPC (`ipc/`), and locks the app down (`security.ts`). `monitor/`
+  measures the app's own processor and memory use for the side bar.
 - **`src/engine`** runs inside Electron utility processes. A file that crashes a
   native library takes down one worker and fails one row; the app and the rest of
   the batch carry on. Killing the process is also what makes Cancel dependable.
@@ -471,7 +895,7 @@ renderer (sandboxed React)  ⇄  preload (window.api)  ⇄  main  ⇄  pool of u
 
 A tool is three files; the queue, IPC and worker pool do not change.
 
-1. **Manifest** in `src/shared/tools/` — id, accepted extensions, a zod schema for
+1. **Manifest** in `src/shared/tools/` — id, accepted extensions (or `any`), a zod schema for
    its options, presets, and whether it is `per-file` or `aggregate` (many inputs,
    one output). Register it in `src/shared/tools/index.ts`.
 2. **Processor** in `src/engine/processors/` — `(task, ctx) => Promise<Outcome>`.
@@ -484,16 +908,38 @@ examples. `unlock` shows a tool that takes session passwords (`usesSecrets`),
 drives a bundled command-line engine, and uses an add-on when one is installed
 (`usesAddons`); `pdf-compress` shows one whose main button re-tries rows after a
 setting changes (`RunPlan` in the renderer); `video` shows one that runs a single
-file at a time (`maxConcurrent`), since each of its tasks already uses every core;
+file at a time (`maxConcurrent`), since each of its tasks already uses every core,
+and that takes turns with `video-join` so the two never encode at once (`sharesSlot`);
 `pdf-pages` shows one whose output can be a folder of files (`outputKind`), which
-the processor writes as a `.partial` folder and renames into place.
+the processor writes as a `.partial` folder and renames into place;
+`pdf-to-images` shows one whose output is a file or a folder, whichever the
+file turns out to need (`outputKind: 'file-or-folder'`): both names are kept
+free, and the processor returns the folder's path in its outcome. Its
+`src/engine/lib/pdfium.ts` draws one page to a raster and is meant to be
+reused (for OCR, for one). It reads a PDF from disk as PDFium asks for it, and
+since WebAssembly memory never shrinks, it drops its PDFium instance (keeping
+the compiled module) once one grew past 256 MB or has been idle for 10 seconds.
+`archive-create` shows an aggregate tool that takes every kind of file
+(`accepts: 'any'`), keeps the folders its files were found in (each input's
+`relDir`) and adds a note to some of the rows (`notes` in its outcome);
+`archive-extract` names its outputs itself (`outputStem`: `photos.tar.gz`
+unpacks to `photos`) and gives a command-line engine a stop signal of its own
+(`signal` in `ctx.exec`), stopping that one program but not the task.
+`video-join` shows an aggregate tool whose outcome `detail` is shown next to the
+finished file (`result.detail`), and which moves each input's row as the one
+ffmpeg run passes through it.
+`pdf-ocr` shows one that reads data add-ons (`usesData`): the paths of the
+installed language files travel with each task, looked up as it starts, so a
+language removed mid-batch fails that file with a clear message rather than the
+batch. Its `src/engine/lib/tesseract.ts` runs Tesseract in a worker thread with
+the network switched off, and `src/engine/processors/pdf-ocr/text-layer.ts`
+places the words with the matrix PDFium gives for each page.
 
 ## Roadmap
 
 - **PDF Compress** — optional use of a Ghostscript you already have installed,
   for PDFs the built-in picture pass cannot shrink.
 - **Add-ons** — an ffmpeg download for macOS.
-- **Audio** — trim, conversion, bitrate, loudness normalisation.
 - **Video** — encoding on the graphics card, a different cut for each file.
 - **Installers** — signed builds for Windows, macOS and Linux.
 
@@ -521,10 +967,38 @@ unmodified as a separate program, together with the libraries that release
 carries, some of which have their own licences (LGPL among them on Linux).
 Nothing under the AGPL (Ghostscript, MuPDF) is bundled.
 
+Spreadsheets reads and writes workbooks with
+[SheetJS Community Edition](https://sheetjs.com) 0.20.3 (Apache-2.0), installed
+from the SheetJS CDN (see [Run it from source](#run-it-from-source)), and checks
+each .xlsx with zip.js before SheetJS reads it.
+
+PDF → To images draws pages with [PDFium](https://pdfium.googlesource.com/pdfium/)
+(BSD-3-Clause / Apache-2.0), compiled to WebAssembly together with FreeType,
+HarfBuzz, ICU, Abseil, libjpeg-turbo, zlib, Little CMS, OpenJPEG, Anti-Grain
+Geometry and fast_float, each under its own licence, and loaded by
+[@hyzyla/pdfium](https://github.com/hyzyla/pdfium) (MIT). The package's
+`THIRD_PARTY_NOTICES.md` lists every component with its licence text. The
+`.wasm` file runs in the engine's own worker processes and is the same on every
+platform.
+
+PDF → Make searchable reads text with [Tesseract](https://github.com/tesseract-ocr/tesseract)
+(Apache-2.0), compiled to WebAssembly together with
+[Leptonica](http://www.leptonica.org) (BSD-2-Clause) and the image libraries it
+is built with (libpng, libtiff, zlib), each under its own licence, by
+[tesseract.js-core](https://github.com/naptha/tesseract.js-core) (Apache-2.0),
+and driven through [tesseract.js](https://github.com/naptha/tesseract.js)'s
+worker script (Apache-2.0). Tesseract's English language data from
+[tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) (Apache-2.0)
+ships with the app; the other languages and the page-orientation data, from the
+same repository and under the same licence, are add-ons. The licences ship as
+`licenses/tesseract.js-LICENSE.md`, `licenses/tesseract.js-core-LICENSE.txt`
+and `licenses/tessdata-LICENSE.txt`.
+
 The add-ons are never part of the app: [ffmpeg](https://ffmpeg.org) (GPL-3.0-or-later)
 and [7-Zip](https://www.7-zip.org) (LGPL-2.1-or-later, with a restriction on its
 RAR code) are fetched, imported or pointed to by whoever uses the app, and run as
-separate programs.
+separate programs. [LibreOffice](https://www.libreoffice.org) (MPL-2.0) is only
+ever the user's own installed copy, run as a separate program.
 
 HEIC photos are HEVC-coded, and HEVC is covered by patents in some countries. sharp
 leaves it out for that reason; this app reads it through libheif-js. If you

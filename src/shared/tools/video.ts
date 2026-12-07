@@ -27,10 +27,19 @@ export const VIDEO_FORMATS = [
   'mp4-h264',
   'mp4-h265',
   'mp4-av1',
+  'mov-h264',
+  'mov-h265',
+  'mkv-h264',
+  'mkv-h265',
+  'mkv-av1',
+  'mkv-vp9',
   'webm-vp9',
   'webm-av1',
 ] as const;
 export type VideoFormat = (typeof VIDEO_FORMATS)[number];
+
+/** Every format that encodes the picture: all but `keep`, which follows each file. */
+export type VideoCodecFormat = Exclude<VideoFormat, 'keep'>;
 
 export type VideoCodec = 'h264' | 'hevc' | 'av1' | 'vp9';
 export type VideoContainer = 'mp4' | 'mov' | 'mkv' | 'webm';
@@ -107,10 +116,15 @@ const CONTAINER_OF_EXT: Readonly<Record<string, VideoContainer>> = {
   '.webm': 'webm',
 };
 
+/** The container a format writes; `keep` follows each file, so it has none. */
+export function containerOfFormat(format: VideoCodecFormat): VideoContainer {
+  return format.slice(0, format.indexOf('-')) as VideoContainer;
+}
+
 /** Extension (with dot) of the copy made from a file with `inputExt`. */
 export function videoOutputExt(inputExt: string, format: VideoFormat): string {
   if (format === 'keep') return KEEP_EXT[inputExt.toLowerCase()] ?? '.mp4';
-  return format.startsWith('webm') ? '.webm' : '.mp4';
+  return `.${containerOfFormat(format)}`;
 }
 
 /** The container behind an extension, or null for one the tool only reads. */
@@ -124,12 +138,18 @@ export function codecOfFormat(format: VideoFormat): VideoCodec | null {
     case 'keep':
       return null;
     case 'mp4-h264':
+    case 'mov-h264':
+    case 'mkv-h264':
       return 'h264';
     case 'mp4-h265':
+    case 'mov-h265':
+    case 'mkv-h265':
       return 'hevc';
     case 'mp4-av1':
+    case 'mkv-av1':
     case 'webm-av1':
       return 'av1';
+    case 'mkv-vp9':
     case 'webm-vp9':
       return 'vp9';
   }
@@ -158,6 +178,41 @@ export const SOUND_ENCODER: Record<VideoSoundCodec, string> = { aac: 'aac', opus
 
 export const SOUND_LABEL: Record<VideoSoundCodec, string> = { aac: 'AAC', opus: 'Opus' };
 
+/** Pictures that MKV pairs with Opus, as WebM would. */
+const OPUS_PICTURES: ReadonlySet<string> = new Set(['vp9', 'av1', 'vp8']);
+
+/**
+ * The sound encoded beside a picture: Opus in WebM, and in MKV beside VP9 or
+ * AV1; AAC everywhere else. `pictureCodec` is what the copy's picture will be.
+ */
+export function preferredSound(container: VideoContainer, pictureCodec: string): VideoSoundCodec {
+  if (container === 'webm') return 'opus';
+  return container === 'mkv' && OPUS_PICTURES.has(pictureCodec) ? 'opus' : 'aac';
+}
+
+export interface SoundChoice {
+  codec: VideoSoundCodec;
+  /** This ffmpeg lacks the preferred sound, so MKV, which holds both, gets the other. */
+  standIn: boolean;
+  /** This ffmpeg cannot write `codec` either: only sound that can be copied goes in. */
+  missing: boolean;
+}
+
+/** The sound this copy of ffmpeg will encode for a container and picture. */
+export function chooseSound(
+  container: VideoContainer,
+  pictureCodec: string,
+  features: readonly string[] | null,
+): SoundChoice {
+  const lacks = (codec: VideoSoundCodec): boolean =>
+    missingFeatures(features, [SOUND_ENCODER[codec]]).length > 0;
+  const preferred = preferredSound(container, pictureCodec);
+  if (!lacks(preferred)) return { codec: preferred, standIn: false, missing: false };
+  const other: VideoSoundCodec = preferred === 'aac' ? 'opus' : 'aac';
+  if (container === 'mkv' && !lacks(other)) return { codec: other, standIn: true, missing: false };
+  return { codec: preferred, standIn: false, missing: true };
+}
+
 /** The filters that bring HDR down to the standard range H.264 is played in. */
 export const TONEMAP_FILTERS: readonly string[] = ['zscale', 'tonemap'];
 
@@ -167,6 +222,16 @@ export const VIDEO_FEATURES: readonly string[] = [
   ...Object.values(SOUND_ENCODER),
   ...TONEMAP_FILTERS,
 ];
+
+/** The Audio tool's MP3 encoder: LAME, which some builds leave out. */
+export const MP3_ENCODER = 'libmp3lame';
+
+/**
+ * What a copy of ffmpeg is asked about: everything the Video and Audio tools
+ * may need that not every build has. A record of the answer names this list,
+ * so that an answer to a shorter one is asked again (see the add-on manager).
+ */
+export const FFMPEG_FEATURES: readonly string[] = [...VIDEO_FEATURES, MP3_ENCODER];
 
 /** The two lists a copy of ffmpeg is asked for, in this order. */
 export const FFMPEG_FEATURE_QUERIES: readonly (readonly string[])[] = [
@@ -181,13 +246,13 @@ export const FFMPEG_FEATURE_QUERIES: readonly (readonly string[])[] = [
 const LISTED = /^\s*[A-Z.|]{2,6}\s+([\w-]+)\s/;
 
 /**
- * Which of `VIDEO_FEATURES` a copy has, from the answers to
+ * Which of `FFMPEG_FEATURES` a copy has, from the answers to
  * `FFMPEG_FEATURE_QUERIES`. Null when an answer lists nothing at all: that is
  * an ffmpeg that did not understand the question, not one that has nothing.
  */
 export function parseFfmpegFeatures(outputs: readonly string[]): string[] | null {
   if (outputs.length === 0) return null;
-  const wanted = new Set(VIDEO_FEATURES);
+  const wanted = new Set(FFMPEG_FEATURES);
   const found = new Set<string>();
   for (const output of outputs) {
     let listed = 0;
@@ -199,7 +264,7 @@ export function parseFfmpegFeatures(outputs: readonly string[]): string[] | null
     }
     if (listed === 0) return null;
   }
-  return VIDEO_FEATURES.filter((name) => found.has(name));
+  return FFMPEG_FEATURES.filter((name) => found.has(name));
 }
 
 /** Which of `needs` a copy lacks. Nothing, when what it has is not known (null). */
@@ -233,14 +298,18 @@ export function soundCaveat(
   features: readonly string[] | null,
 ): string | null {
   if (options.format === 'keep' || options.audio === 'remove') return null;
-  const sound: VideoSoundCodec = options.format.startsWith('webm') ? 'opus' : 'aac';
-  if (missingFeatures(features, [SOUND_ENCODER[sound]]).length === 0) return null;
-  return sound === 'opus'
+  const container = containerOfFormat(options.format);
+  const sound = chooseSound(container, codecOfFormat(options.format)!, features);
+  if (!sound.missing) return null;
+  if (container === 'mkv') {
+    return 'This copy of ffmpeg cannot write AAC or Opus sound, so MKV can only copy each video’s sound as it is. Where it has to be converted, set Sound to Remove.';
+  }
+  return sound.codec === 'opus'
     ? 'This copy of ffmpeg cannot write Opus sound, so only videos whose sound is already Opus or Vorbis can become WebM. For the others, set Sound to Remove.'
-    : 'This copy of ffmpeg cannot write AAC sound, so videos whose sound MP4 cannot hold as it is need Sound set to Remove.';
+    : `This copy of ffmpeg cannot write AAC sound, so videos whose sound ${container === 'mov' ? 'MOV' : 'MP4'} cannot hold as it is need Sound set to Remove.`;
 }
 
-/** What the Add-Ons page says a copy of ffmpeg can and cannot do, in the tool's terms. */
+/** What the Add-Ons page says a copy of ffmpeg can and cannot do, in the tools' terms. */
 const FFMPEG_ABILITIES: ReadonlyArray<{ label: string; needs: readonly string[] }> = [
   { label: 'H.264', needs: [VIDEO_ENCODER.h264] },
   { label: 'H.265', needs: [VIDEO_ENCODER.hevc] },
@@ -249,6 +318,7 @@ const FFMPEG_ABILITIES: ReadonlyArray<{ label: string; needs: readonly string[] 
   { label: 'AAC sound', needs: [SOUND_ENCODER.aac] },
   { label: 'Opus sound', needs: [SOUND_ENCODER.opus] },
   { label: 'HDR video as H.264', needs: TONEMAP_FILTERS },
+  { label: 'MP3', needs: [MP3_ENCODER] },
 ];
 
 export function describeFfmpegFeatures(features: readonly string[]): {
@@ -376,4 +446,7 @@ export const videoManifest: ToolManifest<VideoOptions> = {
   usesAddons: ['ffmpeg'],
   // Each encode already uses every core; two at once only finish later.
   maxConcurrent: 1,
+  // Nor beside a join: the two take turns.
+  sharesSlot: 'video-encode',
+  slotHolderName: 'the video being converted',
 };

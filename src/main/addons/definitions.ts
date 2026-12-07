@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { ADDON_IDS, type AddonId } from '@shared/addons';
 import { binFolderName } from '@shared/platform';
-import { FFMPEG_FEATURE_QUERIES, parseFfmpegFeatures } from '@shared/tools/video';
+import { FFMPEG_FEATURE_QUERIES, FFMPEG_FEATURES, parseFfmpegFeatures } from '@shared/tools/video';
 import generated from './catalog.json';
+import { libreOfficeDirs, resolveLibreOffice, type ResolvedProgram } from './libreoffice';
 
 type PlatformKey = 'darwin' | 'win32' | 'other';
 
@@ -16,6 +17,8 @@ export interface ProgramSpec {
   versionArgs: readonly string[];
   /** Matches that output; the first group is the version. */
   versionPattern: RegExp;
+  /** What messages call it, when people know it by another name than its file's. */
+  displayName?: string;
 }
 
 export interface AddonDefinition {
@@ -40,7 +43,19 @@ export interface AddonDefinition {
    * started from the Finder is not given the shell's PATH, so Homebrew's and
    * MacPorts' folders are on it only when listed here.
    */
-  knownDirs?: Partial<Record<PlatformKey, readonly string[]>>;
+  knownDirs?: Partial<Record<PlatformKey, readonly string[] | (() => readonly string[])>>;
+  /**
+   * The program to run for the file the user chose (or that was found), when
+   * that is not simply the file itself, or why it cannot be used. For a
+   * program whose launcher starts the real one as a child: Cancel stops what
+   * it started, so it must start the real one.
+   */
+  resolveOwn?(picked: string, platform: NodeJS.Platform): ResolvedProgram;
+  /**
+   * Set when the user's own copy is the only way to get it, on every system:
+   * why there is nothing to download or import (see `AddonInfo.ownOnly`).
+   */
+  ownOnly?: string;
   /**
    * How to ask the main program what it can do, beyond running: the
    * arguments of each question, and what the answers add up to (null when
@@ -50,6 +65,11 @@ export interface AddonDefinition {
   features?: {
     queries: readonly (readonly string[])[];
     parse(outputs: readonly string[]): string[] | null;
+    /**
+     * Every name `parse` can report. An answer recorded while this list was
+     * different is out of date: a name added since would read as missing.
+     */
+    asks: readonly string[];
   };
 }
 
@@ -99,13 +119,17 @@ export const ADDONS: Record<AddonId, AddonDefinition> = {
         '/opt/local/bin',
       ],
     },
-    features: { queries: FFMPEG_FEATURE_QUERIES, parse: parseFfmpegFeatures },
+    features: {
+      queries: FFMPEG_FEATURE_QUERIES,
+      parse: parseFfmpegFeatures,
+      asks: FFMPEG_FEATURES,
+    },
   },
   '7zip': {
     id: '7zip',
     title: 'Archive engine (7-Zip)',
-    summary: 'Opens RAR and 7z archives.',
-    usedBy: 'Unlock needs it for those two kinds of file.',
+    summary: 'Opens RAR, 7z and other archives.',
+    usedBy: 'Unlock needs it for RAR and 7z; Archives needs it to extract anything but a ZIP.',
     licence: 'GNU LGPL, with a restriction on its RAR code',
     licenceNote: SEPARATE_PROGRAM,
     // `7z i` lists what the program can do. Its first line must be that of the
@@ -133,6 +157,49 @@ export const ADDONS: Record<AddonId, AddonDefinition> = {
       other:
         'For example the build from 7-zip.org; a packaged copy may be unable to unpack RAR, and is then not accepted',
     },
+  },
+  libreoffice: {
+    id: 'libreoffice',
+    title: 'Office engine (LibreOffice)',
+    summary: 'Reads Word, PowerPoint and OpenDocument files.',
+    usedBy: 'Needed by Office → PDF on the PDF page.',
+    licence: 'Mozilla Public License 2.0',
+    licenceNote: SEPARATE_PROGRAM,
+    // soffice.bin prints this to a pipe on every system, without starting
+    // anything else or touching a profile ("LibreOffice 26.8.3.2 <build id>",
+    // or "LibreOffice 7.3.7.2 30(Build:2)" from a Linux distribution). The
+    // launcher soffice.exe prints nothing at all on Windows, which is one
+    // reason the program itself is what is recorded (see `resolveOwn`).
+    programs: [
+      {
+        name: 'soffice',
+        displayName: 'LibreOffice',
+        versionArgs: ['--version'],
+        versionPattern: /^LibreOffice(?:Dev)? (\d+(?:\.\d+){1,3})\b/m,
+      },
+    ],
+    // It is handed documents from anywhere. Versions before this one have
+    // published flaws that a document can use as it is opened: running code
+    // through form controls and Basic libraries, macros run from HTML events,
+    // and linked pictures, files and media fetched or copied in without
+    // asking (libreoffice.org/about-us/security/advisories, Nov 2026). The
+    // older 26.2 series lacks several of the fixes, so it is not enough.
+    minVersion: '26.8.3',
+    ownHint: {
+      darwin: 'For example from libreoffice.org, or with Homebrew: brew install --cask libreoffice',
+      win32:
+        'For example from libreoffice.org, or with winget: winget install TheDocumentFoundation.LibreOffice',
+      other:
+        'For example from libreoffice.org: a distribution’s own package is often older than needed, and the Snap and Flatpak packages cannot be used',
+    },
+    ownOnly:
+      'LibreOffice is about 350 MB, too large for this app to download and keep for you, so there is no download here. Version 26.8.3 or newer is needed.',
+    knownDirs: {
+      win32: () => libreOfficeDirs('win32'),
+      darwin: () => libreOfficeDirs('darwin'),
+      other: () => libreOfficeDirs('linux'),
+    },
+    resolveOwn: resolveLibreOffice,
   },
 };
 
@@ -172,7 +239,8 @@ export function knownDirsOf(
   definition: AddonDefinition,
   platform: NodeJS.Platform,
 ): readonly string[] {
-  return definition.knownDirs?.[platformKey(platform)] ?? [];
+  const dirs = definition.knownDirs?.[platformKey(platform)] ?? [];
+  return typeof dirs === 'function' ? dirs() : dirs;
 }
 
 // ── The pinned downloads ────────────────────────────────────────────────
@@ -203,8 +271,16 @@ const CatalogSchema = z.partialRecord(
 
 export type Catalog = z.infer<typeof CatalogSchema>;
 
-/** Throws at start-up if the generated file is malformed, rather than at download time. */
-export const CATALOG: Catalog = CatalogSchema.parse(generated);
+/**
+ * Throws at start-up if the generated file is malformed, rather than at
+ * download time. The same file pins data add-ons, which have a schema of
+ * their own (see `data-packs.ts`).
+ */
+export const CATALOG: Catalog = CatalogSchema.parse(
+  Object.fromEntries(
+    Object.entries(generated).filter(([key]) => (ADDON_IDS as readonly string[]).includes(key)),
+  ),
+);
 
 export interface AddonTarget {
   version: string;

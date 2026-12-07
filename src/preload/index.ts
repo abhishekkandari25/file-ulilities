@@ -62,6 +62,13 @@ const api: Api = {
     useFound: (id) => ipcRenderer.invoke(CH.addonsUseFound, id),
     remove: (id) => ipcRenderer.invoke(CH.addonsRemove, id),
     reveal: (id) => ipcRenderer.invoke(CH.addonsReveal, id),
+    data: {
+      list: () => ipcRenderer.invoke(CH.addonsDataList),
+      download: (pack, item) => ipcRenderer.invoke(CH.addonsDataDownload, pack, item),
+      cancel: (pack, item) => ipcRenderer.invoke(CH.addonsDataCancel, pack, item),
+      importFiles: (pack) => ipcRenderer.invoke(CH.addonsDataImport, pack),
+      remove: (pack, item) => ipcRenderer.invoke(CH.addonsDataRemove, pack, item),
+    },
   },
 
   settings: {
@@ -79,10 +86,16 @@ const api: Api = {
     openLink: (key) => ipcRenderer.invoke(CH.appOpenLink, key),
   },
 
+  monitor: {
+    watch: (level) => ipcRenderer.invoke(CH.monitorWatch, level),
+  },
+
   on: {
     jobsUpdate: (listener) => subscribe(CH.evJobsUpdate, listener),
     batchState: (listener) => subscribe(CH.evBatchState, listener),
     addonState: (listener) => subscribe(CH.evAddonState, listener),
+    dataItem: (listener) => subscribe(CH.evDataItem, listener),
+    monitorSnapshot: (listener) => subscribe(CH.evMonitorSnapshot, listener),
   },
 };
 

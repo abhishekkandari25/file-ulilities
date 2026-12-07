@@ -25,18 +25,28 @@ const discard = (): WritableStream<Uint8Array> => new WritableStream<Uint8Array>
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : '');
 
+/** Ways for a caller to watch `passwordFor` at work. */
+export interface PasswordTries {
+  /** Takes what is decrypted, a fresh one for each try. By default it is thrown away. */
+  sink?: () => WritableStream<Uint8Array>;
+  /** Told why each try that failed did. */
+  onFailed?: (error: unknown) => void;
+}
+
 /** Finds, among the candidates, the password that really opens one entry. */
-async function passwordFor(
+export async function passwordFor(
   entry: FileEntry,
   candidates: readonly string[],
   signal: AbortSignal,
+  tries: PasswordTries = {},
 ): Promise<string | 'none' | 'unsupported'> {
+  const sink = tries.sink ?? discard;
   for (const password of candidates) {
     throwIfAborted(signal);
     try {
       // Decrypting the whole entry and letting its checksum be verified is
       // the only test that cannot be fooled; the data is thrown away.
-      await entry.getData(discard(), { password, signal });
+      await entry.getData(sink(), { password, signal });
       return password;
     } catch (error) {
       if (signal.aborted) throw error;
@@ -44,6 +54,7 @@ async function passwordFor(
       // Every other failure is what a wrong password looks like: refused
       // outright, or (the old ZIP scheme has a single check byte) accepted and
       // then caught by bad data or a bad checksum. Try the next one.
+      tries.onFailed?.(error);
       continue;
     }
   }

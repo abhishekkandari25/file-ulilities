@@ -159,7 +159,7 @@ export function UnlockPage() {
         options={options}
         optionsPanel={(batch) => (
           <div className="flex flex-col gap-2">
-            <PasswordBoxes onSubmit={batch.start} />
+            <PasswordBoxes session={useUnlockSession} toolId="unlock" onSubmit={batch.start} />
             <Checkbox
               checked={copyUnprotected}
               onChange={(checked) => setOptions({ ...options, copyUnprotected: checked })}

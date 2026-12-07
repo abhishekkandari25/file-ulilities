@@ -18,6 +18,7 @@ import { describeFfmpegFeatures } from '@shared/tools/video';
 import { PageHeader } from '../app/PageHeader';
 import { Button, cx } from '../components/ui';
 import { useAddonsStore } from '../store/addons';
+import { DataPackCards } from './DataPackCards';
 
 /** What is happening, in words, and how far along it is (null = no way to tell). */
 function describe(activity: AddonActivity): { text: string; fraction: number | null } | null {
@@ -68,7 +69,7 @@ const listOf = (items: readonly string[]): string =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 
 /**
- * What an installed ffmpeg can write, in the Video tool's terms, and what to
+ * What an installed ffmpeg can write, in the Video and Audio tools' terms, and what to
  * do about what it cannot: a fuller copy, or the add-on's own download.
  */
 function FfmpegAbilities({ state }: { state: AddonState }) {
@@ -86,13 +87,15 @@ function FfmpegAbilities({ state }: { state: AddonState }) {
   return (
     <>
       <Fact label="Can write">
-        {can.length > 0 ? `${listOf(can)}.` : 'None of the formats the Video tool offers.'}
+        {can.length > 0
+          ? `${listOf(can)}.`
+          : 'None of the formats the Video and Audio tools offer.'}
       </Fact>
       {cannot.length > 0 && (
         <Fact label="Cannot">
           <span className="font-medium text-warn">{listOf(cannot)}.</span>{' '}
           <span className="text-muted">
-            The Video tool greys these out.{remedy ? ` ${remedy}` : ''}
+            The Video and Audio tools grey these out.{remedy ? ` ${remedy}` : ''}
           </span>
         </Fact>
       )}
@@ -267,17 +270,24 @@ function AddonCard({ state }: { state: AddonState }) {
                   Download and install ({formatBytes(info.download.bytes)})
                 </Button>
               )}
-              <Button
-                icon={<FileArchive size={14} />}
-                onClick={() => void api.addons.importArchive(id)}
-              >
-                Import from a file…
-              </Button>
+              {!info.ownOnly && (
+                <Button
+                  icon={<FileArchive size={14} />}
+                  onClick={() => void api.addons.importArchive(id)}
+                >
+                  Import from a file…
+                </Button>
+              )}
               <Button icon={<HardDrive size={14} />} onClick={() => void api.addons.useOwn(id)}>
                 Use my own copy…
               </Button>
             </div>
-            {info.download ? (
+            {info.ownOnly ? (
+              <p className="text-[12.5px] text-muted" data-testid="addon-own-only">
+                {info.ownOnly} Install it yourself, then choose it with “Use my own copy”.{' '}
+                {info.ownHint}.
+              </p>
+            ) : info.download ? (
               <p className="text-[12.5px] text-muted">
                 Downloading is the only time this app goes online, and only when you press the
                 button. The file is checked against the fingerprint above before anything in it is
@@ -323,7 +333,7 @@ export function AddOnsPage() {
     <>
       <PageHeader
         title="Add-Ons"
-        subtitle="Optional programs that are too large, or too differently licensed, to ship with the app. Nothing is fetched unless you ask."
+        subtitle="Optional programs and language files that are too large, or too differently licensed, to ship with the app. Nothing is fetched unless you ask."
       />
       <div className="min-h-0 flex-1 overflow-y-auto bg-bg p-6">
         <div className="flex max-w-3xl flex-col gap-4">
@@ -331,6 +341,7 @@ export function AddOnsPage() {
             const state = states[id];
             return state ? <AddonCard key={id} state={state} /> : null;
           })}
+          <DataPackCards />
           <p className="text-[12.5px] text-muted">
             An add-on is a separate program that this app runs on your files, on this computer. The
             app only ever hands it files, never a network address.

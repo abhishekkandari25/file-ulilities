@@ -27,6 +27,11 @@ export interface Look {
   tone: Tone;
   icon: LucideIcon;
   spin?: boolean;
+  /**
+   * While processing: the tool cannot tell how far along a file is, so a bar
+   * that moves without a percentage is shown instead of one that would sit still.
+   */
+  indeterminate?: boolean;
 }
 
 export const TONE_CLASS: Record<Tone, string> = {
