@@ -83,6 +83,16 @@ extraResources:
     to: licenses/tesseract.js-LICENSE.md
   - from: node_modules/tesseract.js-core/LICENSE
     to: licenses/tesseract.js-core-LICENSE.txt
+  # qpdf's licence and NOTICE, and those of the libjpeg-turbo inside every qpdf
+  # build; fetched and checksum-verified by scripts/fetch-binaries.mjs.
+  - from: resources/qpdf-license/LICENSE.txt
+    to: licenses/qpdf-LICENSE.txt
+  - from: resources/qpdf-license/NOTICE.md
+    to: licenses/qpdf-NOTICE.md
+  - from: resources/libjpeg-turbo-license/LICENSE.md
+    to: licenses/libjpeg-turbo-LICENSE.md
+  - from: resources/libjpeg-turbo-license/README.ijg
+    to: licenses/libjpeg-turbo-README.ijg.txt
 
 # The app never updates itself and never phones home.
 publish: null

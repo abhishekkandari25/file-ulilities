@@ -166,6 +166,8 @@ release/
 # scripts/fetch-binaries.mjs
 resources/bin/
 resources/tessdata/
+resources/qpdf-license/
+resources/libjpeg-turbo-license/
 
 # Add-on files prepared by scripts/build-addon-mirror.mjs, and the upstream
 # downloads it caches. They are published as release assets, never committed.

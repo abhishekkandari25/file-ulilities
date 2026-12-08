@@ -16,5 +16,41 @@
         "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
       }
     }
+  },
+  "qpdf-license": {
+    "about": "qpdf's licence and NOTICE, which the Apache License asks to travel with every copy. No qpdf build in scripts/binaries.json carries them, so they are fetched on their own. Taken from qpdf's v12.4.3 tag; identical to the files in qpdf-12.4.3.tar.gz.",
+    "license": "Apache-2.0",
+    "homepage": "https://github.com/qpdf/qpdf",
+    "commit": "ef1d5e746fff340928cbc8ee4dffe82074abbbc7",
+    "files": {
+      "LICENSE.txt": {
+        "url": "https://raw.githubusercontent.com/qpdf/qpdf/ef1d5e746fff340928cbc8ee4dffe82074abbbc7/LICENSE.txt",
+        "bytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      "NOTICE.md": {
+        "url": "https://raw.githubusercontent.com/qpdf/qpdf/ef1d5e746fff340928cbc8ee4dffe82074abbbc7/NOTICE.md",
+        "bytes": 2729,
+        "sha256": "b207f65a9e5491195ded63b2941199b19a4d30148871f2742c88eae7bfc513a6"
+      }
+    }
+  },
+  "libjpeg-turbo-license": {
+    "about": "The licences of libjpeg-turbo, which every qpdf build in scripts/binaries.json carries (built into qpdf30.dll on Windows and libqpdf on macOS, libjpeg.so.8 on Linux). README.ijg holds the Independent JPEG Group's licence, which asks for its acknowledgement wherever only the program is shipped. Taken from libjpeg-turbo's 3.2.1 tag; identical to the files in libjpeg-turbo-3.2.1.tar.gz.",
+    "license": "IJG AND BSD-3-Clause AND Zlib",
+    "homepage": "https://libjpeg-turbo.org",
+    "commit": "7b4993786d856cbccabfc0ed2f923ba000e326cc",
+    "files": {
+      "LICENSE.md": {
+        "url": "https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/7b4993786d856cbccabfc0ed2f923ba000e326cc/LICENSE.md",
+        "bytes": 6077,
+        "sha256": "ba6bceebcba0fdd35488477c2cca8c4632ce82c74dbfbc87d886ce6fc4433579"
+      },
+      "README.ijg": {
+        "url": "https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/7b4993786d856cbccabfc0ed2f923ba000e326cc/README.ijg",
+        "bytes": 12799,
+        "sha256": "75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6"
+      }
+    }
   }
 }

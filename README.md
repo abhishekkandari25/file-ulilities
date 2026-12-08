@@ -813,7 +813,8 @@ download is checked against a SHA-256 hash pinned in
 `scripts/binaries.json`. That is a build-time download; the app itself never
 goes online. Run `npm run fetch:binaries` to repeat it. It fetches Tesseract's
 English language data (4 MB, for Make searchable) into `resources/tessdata/` in
-the same way, pinned in `scripts/bundled-data.json`.
+the same way, pinned in `scripts/bundled-data.json`. The licence texts of qpdf
+and libjpeg-turbo come the same way.
 
 SheetJS (the `xlsx` package, which the Spreadsheets tool uses) comes from the
 SheetJS CDN, `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`, not from the
@@ -1050,8 +1051,12 @@ compiled into the app: it is shipped as a separate program. On Windows and Linux
 it is the project's own release, unmodified, together with the libraries that
 release carries, some of which have their own licences (LGPL among them on
 Linux). On macOS it is built from qpdf's unmodified source by this repository,
-with [libjpeg-turbo](https://libjpeg-turbo.org) (IJG and BSD-3-Clause) linked in
-and without OpenSSL.
+without OpenSSL. Every one of these builds contains
+[libjpeg-turbo](https://libjpeg-turbo.org) (IJG and BSD-3-Clause): it is built
+into qpdf on Windows and macOS, and ships as its own library on Linux. This
+software is based in part on the work of the Independent JPEG Group. The
+licences ship as `licenses/qpdf-LICENSE.txt`, `licenses/qpdf-NOTICE.md`,
+`licenses/libjpeg-turbo-LICENSE.md` and `licenses/libjpeg-turbo-README.ijg.txt`.
 Nothing under the AGPL (Ghostscript, MuPDF) is bundled.
 
 Spreadsheets reads and writes workbooks with
