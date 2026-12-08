@@ -143,6 +143,11 @@ linux:
   files:
     - '!node_modules/koffi/**'
     - '!node_modules/@koromix/**'
+  # Added to the shared extraResources above: the licences of the libraries in
+  # qpdf's Linux build, and where their source code is (see README.txt there).
+  extraResources:
+    - from: resources/qpdf-linux-libraries
+      to: licenses/qpdf-linux-libraries
   target:
     - AppImage
     - deb

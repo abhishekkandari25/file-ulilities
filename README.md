@@ -1047,11 +1047,17 @@ files: only the shapes of the letters used are drawn.
 Unlock, Protect, Watermark and the PDF tools use [qpdf](https://qpdf.sourceforge.io) (Apache-2.0),
 [officecrypto-tool](https://github.com/zurmokeeper/officecrypto-tool) (MIT) and
 [zip.js](https://gildas-lormeau.github.io/zip.js/) (BSD-3-Clause). qpdf is not
-compiled into the app: it is shipped as a separate program. On Windows and Linux
-it is the project's own release, unmodified, together with the libraries that
-release carries, some of which have their own licences (LGPL among them on
-Linux). On macOS it is built from qpdf's unmodified source by this repository,
-without OpenSSL. Every one of these builds contains
+compiled into the app: it is shipped as a separate program. On Windows it is the
+project's own release, unmodified, with the Microsoft Visual C++ runtime that
+release carries. On macOS it is built from qpdf's unmodified source by this
+repository, without OpenSSL. On Linux it is the project's own release,
+unmodified, with the libraries that release carries, themselves unmodified from
+Ubuntu 22.04: GnuTLS, Nettle, libidn2, libunistring and libtasn1 (LGPL), p11-kit
+(BSD-3-Clause), libffi (MIT) and libjpeg-turbo. Their licences, each one's exact
+Ubuntu package and where its source code is ship in the Linux app as
+`licenses/qpdf-linux-libraries/` (kept in
+[resources/qpdf-linux-libraries/](resources/qpdf-linux-libraries/README.txt);
+check that list again when updating qpdf). Every one of these builds contains
 [libjpeg-turbo](https://libjpeg-turbo.org) (IJG and BSD-3-Clause): it is built
 into qpdf on Windows and macOS, and ships as its own library on Linux. This
 software is based in part on the work of the Independent JPEG Group. The

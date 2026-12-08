@@ -109,6 +109,10 @@ jobs:
           These builds are not signed, so Windows and macOS warn the first time
           they open. [Install](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/README.md#install)
           explains what to click. \`SHA256SUMS.txt\` lists every file's SHA-256.
+
+          The Linux builds include libraries that come with qpdf, some of them LGPL:
+          [this list](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/resources/qpdf-linux-libraries/README.txt),
+          also inside the app, gives their licences and where their source code is.
           EOF
           gh release create "$GITHUB_REF_NAME" installers/* \
             --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
