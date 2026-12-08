@@ -1,0 +1,115 @@
+name: Release
+
+# Builds the installers, each on its own platform's runner: sharp and koffi
+# install native code for the host only, so a cross-built app would ship
+# without it.
+#
+# On a pull request this is a dry run: the installers are kept as build
+# artifacts for a week, to try them. A version tag (v0.1.0) also gathers them,
+# with their checksums, into a DRAFT release; the maintainer reads it over and
+# publishes it by hand. Nothing here publishes anything.
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: win-x64, runner: windows-latest, arch: x64 }
+          - { target: win-arm64, runner: windows-11-arm, arch: arm64 }
+          - { target: mac-arm64, runner: macos-latest, arch: arm64 }
+          # macOS 26 is the last macOS for Intel Macs.
+          - { target: mac-x64, runner: macos-26-intel, arch: x64 }
+          - { target: linux-x64, runner: ubuntu-latest, arch: x64 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v7
+
+      # The installers are named after package.json's version, so a tag must say the same.
+      - name: Tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but package.json says $version."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # The Arm builds are checked nowhere else.
+      - run: npm test
+
+      - name: Installers
+        run: npm run dist -- --${{ matrix.arch }} --publish never
+        env:
+          # The Mac app is signed ad hoc (electron-builder.yml), which needs no
+          # secrets. electron-builder skips signing on pull requests unless told
+          # otherwise, and an unsigned app does not open on Apple Silicon.
+          CSC_FOR_PULL_REQUEST: 'true'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ matrix.target }}
+          path: |
+            release/*.exe
+            release/*.zip
+            release/*.dmg
+            release/*.AppImage
+            release/*.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
+          path: installers
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: installers
+        run: sha256sum -- * > SHA256SUMS.txt
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<EOF
+          Installers for Windows, macOS and Linux, for Intel/AMD (x64) and Arm (arm64) computers.
+
+          These builds are not signed, so Windows and macOS warn the first time
+          they open. [Install](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/README.md#install)
+          explains what to click. \`SHA256SUMS.txt\` lists every file's SHA-256.
+          EOF
+          gh release create "$GITHUB_REF_NAME" installers/* \
+            --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "File Utilities ${GITHUB_REF_NAME#v}" --notes-file notes.md

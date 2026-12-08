@@ -9,8 +9,40 @@ and unpack any archive — that does all of its work on your own computer. No up
 Built with Electron, React, TypeScript and Tailwind CSS. MIT licensed.
 
 > **Status: early.** Images, Unlock, Protect, Watermark, PDF (compress, merge, pages, images, make searchable), Video
-> (convert, join), Audio, Archives, Spreadsheets and the Add-On Manager work today. There are no installers yet; run it from
-> source.
+> (convert, join), Audio, Archives, Spreadsheets and the Add-On Manager work today. Install it
+> from the [releases](#install), or [run it from source](#run-it-from-source).
+
+## Install
+
+Download the file for your computer from the
+[latest release](https://github.com/abhishekkandari25/file-ulilities/releases/latest).
+`x64` is for Intel and AMD processors, `arm64` for Arm ones: Apple Silicon Macs,
+Snapdragon laptops.
+
+| Computer | File                                                                                  |
+| -------- | ------------------------------------------------------------------------------------- |
+| Windows  | `file-utilities-<version>-win-x64-setup.exe`; the `.zip` runs without being installed |
+| macOS    | `file-utilities-<version>-mac-arm64.dmg` (Apple Silicon) or `-mac-x64.dmg` (Intel)    |
+| Linux    | `file-utilities-<version>-linux-x64.AppImage`, or the `.deb` for Debian and Ubuntu    |
+
+The builds are not signed yet, so the first time:
+
+- **Windows** says "Windows protected your PC". Click **More info**, then **Run
+  anyway**.
+- **macOS** says it cannot check the app. Open **System Settings → Privacy &
+  Security**, scroll down to the message about File Utilities, click **Open
+  Anyway** and confirm.
+- **Linux:** make the AppImage executable (`chmod +x`) and run it. It needs FUSE 2
+  (`sudo apt install libfuse2t64` on Ubuntu 24.04 and newer, `libfuse2` before).
+  If it does not start, install the `.deb` instead:
+  `sudo apt install ./file-utilities-<version>-linux-x64.deb`.
+
+`SHA256SUMS.txt` in the release lists every file's SHA-256: compare it with
+`Get-FileHash <file>` (PowerShell), `shasum -a 256 <file>` (macOS) or
+`sha256sum <file>` (Linux).
+
+The app never checks for updates or goes online by itself; new versions appear on
+the releases page.
 
 ## What works today
 
@@ -830,6 +862,25 @@ are skipped without them; run
 `node scripts/build-addon-mirror.mjs --target=win-x64` (or your platform) once to
 get them. Add `--addon=7zip` to fetch only 7-Zip, which is about a megabyte.
 
+### Releasing the app
+
+`.github/workflows/release.yml` builds the installers on GitHub's runners, each
+platform on its own (sharp installs native code for the host only): Windows,
+macOS and Linux, each for x64 and arm64. On every pull request it is a dry run,
+and the installers stay on the run's page for a week, to try them.
+
+1. Set `version` in `package.json`, run `npm install` so the lock file follows,
+   and merge to `main`.
+2. Tag that commit and push the tag: `git tag v0.1.0` and `git push origin v0.1.0`.
+   The workflow refuses a tag that is not `v` plus the version.
+3. When it finishes, a draft release holds the installers and `SHA256SUMS.txt`.
+   Try them, edit the notes, and publish it as the latest release.
+
+The Mac app is signed ad hoc and nothing else is signed; see [Install](#install)
+for what that means to users. The icon is `build/icon.svg`. After changing it,
+render the PNG every OS's icon is made from:
+`node -e "require('sharp')('build/icon.svg').png().toFile('build/icon.png')"`.
+
 ### Publishing the add-on files
 
 The app downloads add-ons from this repository's own releases, so that the address
@@ -944,7 +995,7 @@ places the words with the matrix PDFium gives for each page.
   for PDFs the built-in picture pass cannot shrink.
 - **Add-ons** — an ffmpeg download for macOS.
 - **Video** — encoding on the graphics card, a different cut for each file.
-- **Installers** — signed builds for Windows, macOS and Linux.
+- **Installers** — signed Windows and macOS builds, which open without a warning.
 
 ## Licence
 

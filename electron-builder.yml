@@ -4,15 +4,18 @@
 # Each OS must be built on that OS (see .github/workflows/ci.yml): sharp ships
 # its native code as per-platform packages and only the host's are installed.
 
-# TODO(rename): the appId is permanent once anyone installs a build (it names
-# the userData folder and the Windows app identity). Settle it together with
-# the repository rename before the first public release.
+# Never change the appId: it names the userData folder and the Windows app
+# identity, so a new one would be a different app to everyone who installed it.
 appId: io.github.abhishekkandari25.fileutilities
 productName: File Utilities
 copyright: Copyright © 2026 Abhishek Kandari
 
+# One release holds every platform's files, so each name says which it is.
+artifactName: file-utilities-${version}-${os}-${arch}.${ext}
+
 directories:
   output: release
+  # build/icon.png (1024 × 1024, from build/icon.svg): every OS's icon is made from it.
   buildResources: build
 
 files:
@@ -99,12 +102,17 @@ win:
     - zip
 
 nsis:
+  artifactName: file-utilities-${version}-${os}-${arch}-setup.${ext}
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
 
 mac:
   category: public.app-category.utilities
+  # Signed ad hoc: free, and enough for macOS to open it once the user allows
+  # it (README, Install). With an Apple Developer ID it would open with no
+  # warning; electron-builder's default entitlements suit the hardened runtime.
+  identity: '-'
   hardenedRuntime: true
   # koffi is loaded on Windows only.
   files:

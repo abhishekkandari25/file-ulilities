@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      # Every OS builds on its own runner: sharp installs native code for the
+      # host platform only, so a cross-built app would ship without it.
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      # The postinstall script fetches Electron's binary (Electron no longer
+      # does this itself).
+      - run: npm ci
+
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      # Drives the real app window. Enabled on Windows, where it has been
+      # verified; add macOS and Linux (under xvfb) once they have been run there.
+      - name: End-to-end tests
+        if: runner.os == 'Windows'
+        run: npx playwright test
