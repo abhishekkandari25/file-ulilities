@@ -666,7 +666,10 @@ There are three ways to get ffmpeg or 7-Zip, all on the Add-Ons page:
   one on your PATH, ffmpeg in Homebrew's and MacPorts' folders on a Mac, and
   7-Zip where its Windows installer puts it). Nothing is copied; removing it only
   forgets it. Your copy is asked again what it can do each time the app starts,
-  since it may have been upgraded.
+  since it may have been upgraded. Its version is checked again at start-up as
+  well: against the minimum each time, and by running it once whenever the
+  program file has changed since it last answered. A copy that is now too old,
+  or no longer answers, stops being used, and its card says why.
 
 How the download is kept honest:
 

@@ -2,7 +2,7 @@
 // TODO(rename): update when the repository is renamed to `file-utilities`.
 // (GitHub keeps redirecting the old address, including release downloads, so
 // builds that pinned it keep working.)
-export const REPOSITORY = 'https://github.com/razorsharpshady/file-ulilities';
+export const REPOSITORY = 'https://github.com/abhishekkandari25/file-ulilities';
 
 /**
  * Add-on archives are mirrored on this project's own releases, so that the

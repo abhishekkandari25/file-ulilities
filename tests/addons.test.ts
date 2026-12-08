@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { configure, Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
@@ -786,6 +786,84 @@ describe('using a copy the user already has', () => {
     // The same copy passes a floor it reaches.
     const lenient = await rig({ definition: { ...STAND_IN, minVersion: '1.0' } });
     expect(await lenient.manager.useOwn('ffmpeg', join(bin, exe('qpdf')))).toEqual({ ok: true });
+  });
+
+  describe('checked again at start-up', () => {
+    const floor = (minVersion: string): AddonDefinition => ({ ...STAND_IN, minVersion });
+    const NO_LONGER_USED = 'The copy chosen earlier is no longer used.';
+
+    /** A copy chosen and remembered, as after an earlier run of the app. */
+    async function chosen(): Promise<{ bin: string; main: string; root: string }> {
+      const bin = await ownInstall();
+      const main = join(bin, exe('qpdf'));
+      const r = await rig({ definition: floor('1.0') });
+      expect(await r.manager.useOwn('ffmpeg', main)).toEqual({ ok: true });
+      return { bin, main, root: r.root };
+    }
+
+    /** As an update or a reinstall leaves it: the same program, written again. */
+    const replaced = (path: string): Promise<void> =>
+      utimes(path, new Date(), new Date(Date.now() + 120_000));
+
+    it('runs nothing while the program is unchanged', async () => {
+      const { main, root } = await chosen();
+      const again = await rig({ root, definition: floor('1.0') });
+      expect(again.ran).toEqual([]);
+      expect(only(again).installed).toMatchObject({ source: 'own', location: main });
+      expect(only(again).error).toBeNull();
+    });
+
+    it('asks its version again once the program has been replaced, then only then', async () => {
+      const { bin, main, root } = await chosen();
+      await replaced(main);
+      const again = await rig({ root, definition: floor('1.0') });
+      expect(again.ran).toEqual([main, join(bin, exe('qpdf2'))]);
+      expect(only(again).installed).toMatchObject({ source: 'own', location: main });
+
+      const third = await rig({ root, definition: floor('1.0') });
+      expect(third.ran).toEqual([]);
+    });
+
+    it('stops using a copy older than this app now needs, without running it', async () => {
+      const { main, root } = await chosen();
+      const again = await rig({ root, definition: floor('999.1') });
+      expect(again.ran).toEqual([]);
+      expect(only(again).installed).toBeNull();
+      expect(only(again).error).toMatch(
+        new RegExp(
+          `^qpdf \\S+ is too old to be used safely: version 999\\.1 or newer is needed\\. ${NO_LONGER_USED}$`,
+        ),
+      );
+      expect(again.manager.programsOf('ffmpeg')).toBeNull();
+      // Forgotten for good, and never deleted: it is the user's.
+      expect(only(await rig({ root, definition: floor('1.0') })).installed).toBeNull();
+      expect(existsSync(main)).toBe(true);
+    });
+
+    it('stops using a copy replaced by an older version', async () => {
+      const { main, root } = await chosen();
+      // Recorded as newer than the floor; the program now answers older.
+      const stateFile = join(root, 'state.json');
+      const state = JSON.parse(await readFile(stateFile, 'utf8')) as {
+        ffmpeg: { version: string };
+      };
+      state.ffmpeg.version = '1000.0';
+      await writeFile(stateFile, JSON.stringify(state));
+      await replaced(main);
+
+      const again = await rig({ root, definition: floor('999.1') });
+      expect(again.ran).toContain(main);
+      expect(only(again).installed).toBeNull();
+      expect(only(again).error).toMatch(/^qpdf \S+ is too old to be used safely: version 999\.1/);
+    });
+
+    it('stops using a copy replaced by something that no longer answers', async () => {
+      const { main, root } = await chosen();
+      await writeFile(main, 'not a program');
+      const again = await rig({ root, definition: floor('1.0') });
+      expect(only(again).installed).toBeNull();
+      expect(only(again).error).toMatch(new RegExp(`${NO_LONGER_USED}$`));
+    });
   });
 
   it('asks it what it can do, and asks again after a restart, as it may have been upgraded', async () => {

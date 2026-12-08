@@ -157,7 +157,10 @@ describe.skipIf(!SOFFICE)(
           '<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>false</value></prop></item>' +
           '</oor:items>',
       );
-      expect(await openFor(lowProfile, controlDoc, control)).toBe(true);
+      // Beside the whole test run LibreOffice is several times slower than on
+      // its own, so the control may take a while; it ends once the macro has run.
+      const ranAfter = await openFor(lowProfile, controlDoc, control, 120_000);
+      expect(ranAfter).not.toBeNull();
 
       // The conversion: the marker never appears.
       const marker = join(dir, 'macro-ran.txt');
@@ -173,8 +176,10 @@ describe.skipIf(!SOFFICE)(
       await buildProfile(safe, (args) => exec(SOFFICE!, args));
       const opened = join(dir, 'macro-opened-ran.txt');
       const openedDoc = await save('macro-opened.odt', await macroDocument(opened));
-      expect(await openFor(join(safe, 'profile'), openedDoc, opened)).toBe(false);
-    }, 180_000);
+      // Given twice as long as the macro took where it was allowed, and at least 30 s.
+      const wait = Math.max(30_000, 2 * ranAfter!);
+      expect(await openFor(join(safe, 'profile'), openedDoc, opened, wait)).toBeNull();
+    }, 420_000);
 
     it('fetches nothing: no request reaches a server that every link in the documents points at', async () => {
       const hits: string[] = [];
@@ -262,11 +267,16 @@ describe.skipIf(!SOFFICE)(
 );
 
 /**
- * Opens a document (not converting it) and waits up to 30 s for `marker`;
- * true if it appeared. A new profile's first start sets it up and asks to be
- * started again, which it is.
+ * Opens a document (not converting it) and waits up to `ms` for `marker`: how
+ * long it took to appear, or null if it did not. A new profile's first start
+ * sets it up and asks to be started again, which it is.
  */
-async function openFor(profile: string, document: string, marker: string): Promise<boolean> {
+async function openFor(
+  profile: string,
+  document: string,
+  marker: string,
+  ms: number,
+): Promise<number | null> {
   const args = [
     `-env:UserInstallation=${fileUrl(profile)}`,
     '--headless',
@@ -277,6 +287,7 @@ async function openFor(profile: string, document: string, marker: string): Promi
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const controller = new AbortController();
     let exitCode: number | null | undefined;
+    const started = Date.now();
     const open = exec(SOFFICE!, args, { signal: controller.signal }).then(
       (result) => {
         exitCode = result.code;
@@ -285,16 +296,18 @@ async function openFor(profile: string, document: string, marker: string): Promi
     );
     const appeared = await until(
       () => existsSync(marker) || exitCode !== undefined || undefined,
-      30_000,
+      ms,
     ).then(
       () => existsSync(marker),
       () => false,
     );
+    const took = Date.now() - started;
     controller.abort();
     await open;
-    if (appeared || exitCode !== 81) return appeared;
+    if (appeared) return took;
+    if (exitCode !== 81) return null;
   }
-  return false;
+  return null;
 }
 
 /** Converts with a new profile and LibreOffice's own settings. */

@@ -226,7 +226,9 @@ describe('downloading a language', () => {
     expect(await r.manager.download('tessdata', 'deu')).toEqual({ ok: true });
     expect(r.fetched).toEqual([`${MIRROR}/addons-tessdata-test-1/deu.traineddata`]);
     expect(r.gate).toEqual({ opened: 1, open: 0 });
-    expect(r.updates.map((u) => u.item.activity.phase)).toEqual([
+    // Progress within a phase comes as time passes, so only the order of phases is fixed.
+    const phases = r.updates.map((u) => u.item.activity.phase);
+    expect(phases.filter((phase, i) => phase !== phases[i - 1])).toEqual([
       'idle',
       'downloading',
       'checking',

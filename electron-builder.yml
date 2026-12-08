@@ -7,7 +7,7 @@
 # TODO(rename): the appId is permanent once anyone installs a build (it names
 # the userData folder and the Windows app identity). Settle it together with
 # the repository rename before the first public release.
-appId: io.github.razorsharpshady.fileutilities
+appId: io.github.abhishekkandari25.fileutilities
 productName: File Utilities
 copyright: Copyright © 2026 Abhishek Kandari
 

@@ -47,7 +47,14 @@ export async function zip(
   for (const [name, content] of files) {
     const reader =
       typeof content === 'string' ? new TextReader(content) : new Uint8ArrayReader(content);
-    await writer.add(name, reader, name === 'mimetype' ? { level: 0 } : {});
+    // OpenDocument's `mimetype` entry comes first, stored, with no extra
+    // field and no data descriptor; LibreOffice 26.8 refuses a package
+    // whose `mimetype` has either.
+    await writer.add(
+      name,
+      reader,
+      name === 'mimetype' ? { level: 0, extendedTimestamp: false, dataDescriptor: false } : {},
+    );
   }
   return writer.close();
 }

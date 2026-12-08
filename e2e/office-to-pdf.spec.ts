@@ -165,9 +165,14 @@ test('with LibreOffice, a Word file and a PowerPoint file become PDFs', async ()
     expect(added).toMatchObject({ added: 2, unsupported: 0 });
     await mainButton('Convert 2 files').click();
   } else {
-    // Chosen on the card in place: the waiting file is tried again.
-    await openTab();
+    // Chosen on the card in place: the waiting file is tried again. The queue
+    // still holds it, so there is no empty drop zone to wait for.
+    await nav('PDF').click();
+    await page.getByRole('tab', { name: 'Office → PDF' }).click();
     await expect(notice()).toHaveCount(0);
+    await expect(page.getByTestId('next-step')).toHaveText(
+      '1 file left out earlier will be tried again with this LibreOffice.',
+    );
     await page.evaluate((path) => window.api.queue.add('office-to-pdf', [path]), deck);
     await mainButton('Convert 2 files').click();
   }

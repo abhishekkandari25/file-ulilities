@@ -169,6 +169,10 @@ export async function convertOfficeFileWith(
       result = await run(args);
       if (result.code !== RESTART_EXIT_CODE) break;
     }
+    // A file LibreOffice cannot open: 7.x says so and exits with 0, 26.8 with 1.
+    if (result && /could not be loaded/i.test(`${result.stderr}\n${result.stdout}`)) {
+      return UNREADABLE;
+    }
     if (result?.code !== 0) {
       return crashed(
         result?.code === RESTART_EXIT_CODE
@@ -181,11 +185,7 @@ export async function convertOfficeFileWith(
     // might have written is ever taken.
     const pdf = join(outDir, 'document.pdf');
     const written = await stat(pdf).catch(() => null);
-    if (!written?.isFile()) {
-      return /could not be loaded/i.test(`${result.stderr}\n${result.stdout}`)
-        ? UNREADABLE
-        : crashed('LibreOffice finished without writing a PDF.');
-    }
+    if (!written?.isFile()) return crashed('LibreOffice finished without writing a PDF.');
     if (written.size === 0) return crashed('LibreOffice wrote an empty PDF.');
     if (!(await looksLikePdf(pdf)))
       return crashed('LibreOffice wrote something that is not a PDF.');

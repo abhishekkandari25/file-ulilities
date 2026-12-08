@@ -197,7 +197,8 @@ describe('splitting', () => {
   it('keeps file names exactly, even ones that look like qpdf’s own placeholders', async () => {
     const odd = join(dir, ' 100%d done @ #1.pdf');
     await copyFile(ten, odd);
-    const { outputPath } = await run(odd, { action: 'split', splitBy: 'every', every: 5 });
+    const { outcome, outputPath } = await run(odd, { action: 'split', splitBy: 'every', every: 5 });
+    expect(outcome).toMatchObject({ status: 'done', detail: 'Split into 2 files.' });
     expect(await partsOf(outputPath)).toEqual({
       ' 100%d done @ #1-01-05.pdf': [1, 2, 3, 4, 5],
       ' 100%d done @ #1-06-10.pdf': [6, 7, 8, 9, 10],

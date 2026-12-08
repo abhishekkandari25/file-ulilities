@@ -1,6 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
-import { chmod, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import {
@@ -83,6 +93,11 @@ const StoredSchema = z.strictObject({
   features: z.array(z.string().max(64)).max(64).optional(),
   /** What it was asked about (the definition's `asks` at the time). */
   asked: z.array(z.string().max(64)).max(64).optional(),
+  /**
+   * The user's own copy only: its main program's size and modification time
+   * when it last answered, so that its being replaced is noticed.
+   */
+  stamp: z.string().max(64).optional(),
 });
 type Stored = z.infer<typeof StoredSchema>;
 
@@ -108,8 +123,16 @@ const ARCHIVE_MESSAGE: Record<ArchiveProblem, string> = {
     'That archive contains links instead of files, which are not accepted. Nothing was installed.',
 };
 
-/** How a refusal ends, by what was being tried: an unpacked archive, or the user's own copy. */
-const NOTHING = { unpacked: 'Nothing was installed.', own: 'Nothing was changed.' } as const;
+/**
+ * How a refusal ends, by what was being tried: an unpacked archive, the
+ * user's own copy, or that copy checked again at start-up.
+ */
+const NOTHING = {
+  unpacked: 'Nothing was installed.',
+  own: 'Nothing was changed.',
+  recheck: 'The copy chosen earlier is no longer used.',
+} as const;
+type Attempt = keyof typeof NOTHING;
 
 /** How long a program gets to say what version it is, or what it can do. */
 const PROBE_TIMEOUT_MS = 20_000;
@@ -126,6 +149,12 @@ async function hashFile(path: string, signal: AbortSignal): Promise<string> {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(path, { signal })) hash.update(chunk as Buffer);
   return hash.digest('hex');
+}
+
+/** A program file's size and modification time: when either changes, it has been replaced. */
+async function stampOf(path: string): Promise<string | null> {
+  const info = await stat(path).catch(() => null);
+  return info?.isFile() ? `${info.size}:${Math.trunc(info.mtimeMs)}` : null;
 }
 
 /** A just-unpacked folder may briefly be held by a virus scanner on Windows. */
@@ -177,6 +206,8 @@ export class AddonManager {
       if (parsed.success && this.isIntact(id, parsed.data)) this.slots[id].stored = parsed.data;
       this.slots[id].foundAt = this.slots[id].stored ? null : this.findOwn(id);
     }
+    const rechecked = await Promise.all(ADDON_IDS.map((id) => this.recheckOwn(id)));
+    if (rechecked.some(Boolean)) await this.save().catch(() => undefined);
 
     // Folders of earlier installs that nothing refers to any more.
     const kept = new Set(ADDON_IDS.map((id) => this.slots[id].stored?.dir).filter(Boolean));
@@ -309,12 +340,14 @@ export class AddonManager {
       this.setActivity(id, { phase: 'testing' });
       const version = await this.probeAll(id, programs, signal, 'own');
       const features = await this.probeFeatures(id, programs, signal);
+      const stamp = await stampOf(mainProgramPath);
       await this.replace(id, {
         source: 'own',
         verified: false,
         version,
         programs,
         ...this.featureRecord(id, features),
+        ...(stamp ? { stamp } : {}),
       });
     });
   }
@@ -511,7 +544,7 @@ export class AddonManager {
     id: AddonId,
     programs: Record<string, string>,
     signal: AbortSignal,
-    what: 'unpacked' | 'own',
+    what: Attempt,
   ): Promise<string> {
     const definition = this.deps.definitions[id];
     let version = '';
@@ -521,19 +554,61 @@ export class AddonManager {
       version = found;
       const oldest = definition.minVersion;
       if (oldest && isOlderVersion(found, oldest)) {
-        throw new AddonError(
-          `${this.nameOf(spec)} ${found} is too old to be used safely: version ${oldest} or newer is needed. ${NOTHING[what]}`,
-        );
+        throw new AddonError(this.tooOld(spec, found, oldest, what));
       }
     }
     return version;
+  }
+
+  private tooOld(spec: ProgramSpec, found: string, oldest: string, what: Attempt): string {
+    return `${this.nameOf(spec)} ${found} is too old to be used safely: version ${oldest} or newer is needed. ${NOTHING[what]}`;
+  }
+
+  /**
+   * The user's own copy stays where it is, so it can be replaced there: by an
+   * update, or by an older version. A newer app may also need a newer version
+   * than the one recorded. So at start-up the recorded version is held to the
+   * minimum, and the copy is asked its version again whenever its main program
+   * has changed since it last answered (or that is not known). One that is now
+   * too old, or no longer answers, is no longer used, and its card says why.
+   * Returns whether its record changed.
+   */
+  private async recheckOwn(id: AddonId): Promise<boolean> {
+    const slot = this.slots[id];
+    const stored = slot.stored;
+    if (stored?.source !== 'own') return false;
+    const definition = this.deps.definitions[id];
+    const spec = definition.programs[0]!;
+    const programs = this.resolvePrograms(stored);
+    const main = programs[spec.name]!;
+    try {
+      const oldest = definition.minVersion;
+      if (oldest && isOlderVersion(stored.version, oldest)) {
+        throw new AddonError(this.tooOld(spec, stored.version, oldest, 'recheck'));
+      }
+      const stamp = await stampOf(main);
+      if (stamp !== null && stamp === stored.stamp) return false;
+      const version = await this.probeAll(id, programs, this.lifetime.signal, 'recheck');
+      const now = await stampOf(main);
+      slot.stored = { ...stored, version, ...(now ? { stamp: now } : {}) };
+    } catch (error) {
+      // Quitting during start-up is no reason to forget the user's choice.
+      if (this.lifetime.signal.aborted) return false;
+      slot.stored = null;
+      slot.error =
+        error instanceof AddonError
+          ? error.message
+          : `${this.nameOf(spec)} could not be checked. ${NOTHING.recheck}`;
+      slot.foundAt = this.findOwn(id);
+    }
+    return true;
   }
 
   private async probe(
     spec: ProgramSpec,
     path: string,
     signal: AbortSignal,
-    what: 'unpacked' | 'own',
+    what: Attempt,
   ): Promise<string> {
     const nothing = NOTHING[what];
     const name = this.nameOf(spec);
@@ -551,7 +626,7 @@ export class AddonManager {
     const match = spec.versionPattern.exec(output);
     if (!match?.[1]) {
       throw new AddonError(
-        what === 'own'
+        what !== 'unpacked'
           ? `${basename(path)} did not answer the way ${name} does. ${nothing}`
           : `The ${name} in that archive did not answer the way ${name} does. ${nothing}`,
       );
