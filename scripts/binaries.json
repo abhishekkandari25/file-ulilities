@@ -1,0 +1,41 @@
+{
+  "qpdf": {
+    "version": "12.4.3",
+    "license": "Apache-2.0",
+    "homepage": "https://github.com/qpdf/qpdf",
+    "checksums": "https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3.sha256",
+    "probe": ["bin/qpdf", "--version"],
+    "targets": {
+      "win-x64": {
+        "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-msvc64.zip",
+        "sha256": "ca71e0cf021ba87613d791ac4c5ce735c10b6e21aee3ed1dae40a87f48cb7e30",
+        "include": ["^bin/qpdf\\.exe$", "^bin/[^/]+\\.dll$"]
+      },
+      "win-arm64": {
+        "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-msvc-arm64.zip",
+        "sha256": "b3dbb3a1e478b3cecdb9d0b35fefc5477e06eb3aeeede91443998c6885dc39b6",
+        "include": ["^bin/qpdf\\.exe$", "^bin/[^/]+\\.dll$"]
+      },
+      "linux-x64": {
+        "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-bin-linux-x86_64.zip",
+        "sha256": "03de273657212297dd27d1c7d827e30b181a96dac7f0ce8466f20b38455c1781",
+        "include": ["^bin/qpdf$", "^lib/"]
+      },
+      "linux-arm64": {
+        "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-bin-linux-aarch64.zip",
+        "sha256": "6141a6ab3e94f48de878748981c3a14601f56d504fca972fea642dc17595d67d",
+        "include": ["^bin/qpdf$", "^lib/"]
+      },
+      "mac-arm64": {
+        "url": "https://github.com/abhishekkandari25/file-ulilities/releases/download/qpdf-12.4.3-macos-1/qpdf-12.4.3-bin-macos-arm64.zip",
+        "sha256": "bdcfdffddcf0a30fc68c2db72f0556f26b6c77bcc2a94b9deaee53fbe507f98a",
+        "include": ["^bin/qpdf$", "^lib/"]
+      },
+      "mac-x64": {
+        "url": "https://github.com/abhishekkandari25/file-ulilities/releases/download/qpdf-12.4.3-macos-1/qpdf-12.4.3-bin-macos-x86_64.zip",
+        "sha256": "ade3b4b75b6e5469c621b9b84b574a3dd1cb02f325d2858a0f30b8c502701e0c",
+        "include": ["^bin/qpdf$", "^lib/"]
+      }
+    }
+  }
+}

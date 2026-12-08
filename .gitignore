@@ -155,3 +155,36 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# ─── File Utilities ──────────────────────────────────────────────────────────
+
+# Build output (electron-vite) and packaged apps and installers (electron-builder)
+out/
+release/
+
+# Command-line engines and data files fetched and checksum-verified by
+# scripts/fetch-binaries.mjs
+resources/bin/
+resources/tessdata/
+resources/qpdf-license/
+resources/libjpeg-turbo-license/
+
+# Add-on files prepared by scripts/build-addon-mirror.mjs, and the upstream
+# downloads it caches. They are published as release assets, never committed.
+release-addons/
+
+# Playwright: screenshots, traces and reports from end-to-end runs
+test-results/
+playwright-report/
+blob-report/
+
+# Files the operating system leaves in folders
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Personal file kept beside the repo; must never be committed
+AbhishekResumeE-1.docx
+
+# Note: tests/fixtures/ holds small sample documents (.docx, .xlsx, .pdf…) that
+# ARE part of the repo. Do not add a blanket rule for those extensions.

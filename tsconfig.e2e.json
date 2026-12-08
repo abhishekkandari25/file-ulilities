@@ -1,0 +1,24 @@
+{
+  // End-to-end specs run in Node but contain callbacks that execute in the
+  // app's page, so they need DOM types. Kept apart from tsconfig.node.json so
+  // main-process code can never lean on browser globals by accident.
+  "compilerOptions": {
+    "composite": true,
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "paths": {
+      "@shared/*": ["./src/shared/*"]
+    },
+    "outDir": "./node_modules/.tmp/tsc-e2e",
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.e2e.tsbuildinfo"
+  },
+  "include": ["e2e/**/*", "playwright.config.ts", "src/shared/**/*", "src/renderer/src/env.d.ts"]
+}

@@ -1,0 +1,6 @@
+out
+release
+node_modules
+coverage
+test-results
+package-lock.json
