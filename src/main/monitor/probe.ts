@@ -77,7 +77,11 @@ export function macProbe(run: Run = runQuietly): ProcessProbe {
     readsAppProcesses: false,
     async read(pids) {
       if (pids.length === 0) return new Map();
-      return parsePsOutput(await run('/bin/ps', ['-o', 'pid=,rss=,time=', '-p', pids.join(',')]));
+      // One -o per column: macOS's ps takes everything after the first `=` as
+      // that column's header, so `-o pid=,rss=,time=` would print the pid alone.
+      return parsePsOutput(
+        await run('/bin/ps', ['-o', 'pid=', '-o', 'rss=', '-o', 'time=', '-p', pids.join(',')]),
+      );
     },
   };
 }

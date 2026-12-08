@@ -143,6 +143,8 @@ describe('turning pages', () => {
 describe('splitting', () => {
   it('makes a folder with a file per page', async () => {
     const { outcome, outputPath } = await run(ten, { action: 'split', splitBy: 'every', every: 1 });
+    // First, so that a failure says why rather than that the folder is missing.
+    expect(outcome).toMatchObject({ status: 'done' });
     const names = (await readdir(outputPath)).sort();
     expect(names).toEqual(
       ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10'].map((n) => `ten-${n}.pdf`),

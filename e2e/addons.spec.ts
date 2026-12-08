@@ -42,6 +42,8 @@ let realFile: string | null = null;
 let answer: 'missing' | 'wrong' | 'real' | 'send-elsewhere' = 'missing';
 /** The same server under another name: a different origin as far as the app is concerned. */
 let elsewhere: string;
+/** What a test had the app block on purpose since it last started. */
+let blockedOnPurpose: string[] = [];
 const requests: Array<{ url: string; headers: IncomingHttpHeaders }> = [];
 
 const card = () => page.getByTestId('addon-ffmpeg');
@@ -67,6 +69,7 @@ const installedFolders = async (): Promise<string[]> =>
 
 async function start(): Promise<void> {
   ({ app, page, profile } = await launchApp(dir, { FILE_UTILS_ADDON_MIRROR: origin }));
+  blockedOnPurpose = [];
   await page.getByRole('navigation').getByRole('button', { name: 'Add-Ons' }).click();
   await expect(card()).toBeVisible();
 }
@@ -180,7 +183,8 @@ test('a download that is redirected to another host is stopped at the gate', asy
 
   // The mirror was asked; the place it pointed to never was.
   expect(requests.map((request) => request.url)).toEqual([`/${pinned!.release}/${pinned!.file}`]);
-  expect((await networkLog()).blocked).toEqual([elsewhere]);
+  blockedOnPurpose.push(elsewhere);
+  expect((await networkLog()).blocked).toEqual(blockedOnPurpose);
   expect(await installedFolders()).toEqual([]);
 });
 
@@ -263,9 +267,10 @@ test('it is still installed after a restart', async () => {
 });
 
 test('the only address ever contacted was the mirror, and only for downloads', async () => {
-  // The app was restarted along the way, so this covers what has happened
-  // since: the window's own session has tried to reach nothing at all.
+  // Since the app last started (it is restarted along the way when the real
+  // ffmpeg is there to install), the window's own session has tried to reach
+  // nothing but what a test sent it to on purpose.
   const log = await networkLog();
-  expect(log.blocked).toEqual([]);
+  expect(log.blocked).toEqual(blockedOnPurpose);
   for (const contacted of log.allowed) expect(contacted).toBe(origin);
 });

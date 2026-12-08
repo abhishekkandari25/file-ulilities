@@ -16,14 +16,14 @@ Built with Electron, React, TypeScript and Tailwind CSS. MIT licensed.
 
 Download the file for your computer from the
 [latest release](https://github.com/abhishekkandari25/file-ulilities/releases/latest).
-`x64` is for Intel and AMD processors, `arm64` for Arm ones: Apple Silicon Macs,
-Snapdragon laptops.
+`x64` (on Linux `x86_64` or `amd64`) is for Intel and AMD processors, `arm64` for
+Arm ones: Apple Silicon Macs, Snapdragon laptops.
 
-| Computer | File                                                                                  |
-| -------- | ------------------------------------------------------------------------------------- |
-| Windows  | `file-utilities-<version>-win-x64-setup.exe`; the `.zip` runs without being installed |
-| macOS    | `file-utilities-<version>-mac-arm64.dmg` (Apple Silicon) or `-mac-x64.dmg` (Intel)    |
-| Linux    | `file-utilities-<version>-linux-x64.AppImage`, or the `.deb` for Debian and Ubuntu    |
+| Computer | File                                                                                      |
+| -------- | ----------------------------------------------------------------------------------------- |
+| Windows  | `file-utilities-<version>-win-x64-setup.exe`; the `.zip` runs without being installed     |
+| macOS    | `file-utilities-<version>-mac-arm64.dmg` (Apple Silicon) or `-mac-x64.dmg` (Intel)        |
+| Linux    | `file-utilities-<version>-linux-x86_64.AppImage`, or `-linux-amd64.deb` for Debian/Ubuntu |
 
 The builds are not signed yet, so the first time:
 
@@ -35,7 +35,7 @@ The builds are not signed yet, so the first time:
 - **Linux:** make the AppImage executable (`chmod +x`) and run it. It needs FUSE 2
   (`sudo apt install libfuse2t64` on Ubuntu 24.04 and newer, `libfuse2` before).
   If it does not start, install the `.deb` instead:
-  `sudo apt install ./file-utilities-<version>-linux-x64.deb`.
+  `sudo apt install ./file-utilities-<version>-linux-amd64.deb`.
 
 `SHA256SUMS.txt` in the release lists every file's SHA-256: compare it with
 `Get-FileHash <file>` (PowerShell), `shasum -a 256 <file>` (macOS) or
@@ -880,6 +880,34 @@ The Mac app is signed ad hoc and nothing else is signed; see [Install](#install)
 for what that means to users. The icon is `build/icon.svg`. After changing it,
 render the PNG every OS's icon is made from:
 `node -e "require('sharp')('build/icon.svg').png().toFile('build/icon.png')"`.
+
+### Publishing qpdf for macOS
+
+On Windows and Linux the app ships qpdf's own release. On macOS it ships qpdf built
+from its source by `.github/workflows/qpdf-macos.yml` and published in this
+repository's releases. qpdf's own Mac release needs macOS 15 or newer, and it
+opens RC4-encrypted PDFs only on Macs that have Homebrew's OpenSSL. This build
+uses qpdf's own encryption code instead of OpenSSL and runs on macOS 13 and newer.
+
+1. Run the workflow. It runs on a pull request that changes it and, once it is on
+   `main`, from the Actions tab. It builds qpdf and libjpeg-turbo from pinned
+   sources on both kinds of Mac and runs qpdf's tests. Then it checks that the
+   result needs nothing a Mac might lack and can open every kind of PDF
+   encryption.
+2. Download the two zips from the run's page, each with its SHA-256.
+3. Create a release with a new tag and attach both zips as they are:
+   `gh release create qpdf-12.4.3-macos-1 qpdf-12.4.3-bin-macos-arm64.zip qpdf-12.4.3-bin-macos-x86_64.zip --title "qpdf 12.4.3 for macOS"`.
+   Each zip holds `SOURCE.txt`, which names the run that built it and the
+   sources it was built from, together with the licences. Put that text in the
+   release notes.
+4. Point `mac-arm64` and `mac-x64` in `scripts/binaries.json` at the two files
+   and their SHA-256 values. Then run `npm run fetch:binaries` on a Mac and
+   commit.
+
+Every run gives different bytes, because the zips record when they were built.
+Always pin the files you published. To update qpdf, change the version and
+SHA-256 in the workflow and in `binaries.json` together, then publish a new
+release.
 
 ### Publishing the add-on files
 

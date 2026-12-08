@@ -87,7 +87,7 @@ export function parseCpuTime(text: string): number | null {
 }
 
 /**
- * Output of `ps -o pid=,rss=,time= -p <pids>`: one line per process still
+ * Output of `ps -o pid= -o rss= -o time= -p <pids>`: one line per process still
  * running, resident memory in KiB. Processes that have gone are simply not
  * listed (and ps may then exit with 1).
  */

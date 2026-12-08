@@ -5,6 +5,7 @@
   "description": "Privacy-first, local-only bulk file utilities for images, PDFs, video and audio.",
   "license": "MIT",
   "author": "Abhishek Kandari",
+  "desktopName": "file-utilities.desktop",
   "private": true,
   "main": "./out/main/index.js",
   "scripts": {

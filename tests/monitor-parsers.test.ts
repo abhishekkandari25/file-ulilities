@@ -111,7 +111,7 @@ describe('ps', () => {
   });
 
   it('reads macOS output', () => {
-    // Laid out as macOS's ps(1) prints `-o pid=,rss=,time=`: right-aligned
+    // Laid out as macOS's ps(1) prints `-o pid= -o rss= -o time=`: right-aligned
     // columns, time as minutes:seconds.hundredths. Not captured on a Mac.
     const found = parsePsOutput('  612  48216   0:01.27\n71004 1203456 104:05.90\n');
     expect(found.get(612)).toEqual({ key: '612', cpuSeconds: 1.27, memoryBytes: 48_216 * 1024 });
@@ -134,7 +134,9 @@ describe('ps', () => {
     expect(await probe.read([])).toEqual(new Map());
     expect(calls).toEqual([]);
     const found = await probe.read([612, 613]);
-    expect(calls).toEqual([['/bin/ps', ['-o', 'pid=,rss=,time=', '-p', '612,613']]]);
+    expect(calls).toEqual([
+      ['/bin/ps', ['-o', 'pid=', '-o', 'rss=', '-o', 'time=', '-p', '612,613']],
+    ]);
     expect([...found.keys()]).toEqual([612]);
   });
 });

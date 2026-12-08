@@ -124,6 +124,11 @@ mac:
 
 linux:
   category: Utility
+  # Written into the .deb. GitHub's no-reply address: reach the maintainer through issues.
+  maintainer: Abhishek Kandari <20279966+abhishekkandari25@users.noreply.github.com>
+  # The .desktop file is named after package.json's desktopName, which Electron
+  # also gives the window, so the dock shows the app's icon for it.
+  syncDesktopName: true
   # koffi is loaded on Windows only.
   files:
     - '!node_modules/koffi/**'

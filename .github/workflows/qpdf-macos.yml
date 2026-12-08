@@ -1,0 +1,173 @@
+# Builds qpdf for macOS from its source, for the app to bundle in place of qpdf's
+# own Mac release. That release does not suit the app, for two reasons:
+#
+# - It decrypts with OpenSSL, which keeps RC4 in a "legacy provider" module that
+#   the build looks for in a Homebrew folder. On a Mac without that Homebrew
+#   OpenSSL, Unlock cannot open a PDF protected with RC4 (40- or 128-bit).
+# - It needs macOS 15 or newer. The app runs on macOS 13 and newer, like Electron.
+#
+# This build uses qpdf's own built-in ("native") crypto, so OpenSSL is not needed,
+# and it targets macOS 13. Otherwise it follows qpdf's build-scripts/build-mac-bin.
+#
+# It runs on a pull request that changes this file and, once this file is on
+# main, by hand (Actions → Build qpdf for macOS → Run workflow). The zips stay on
+# the run's page. Publishing them is the maintainer's step: see "Publishing qpdf
+# for macOS" in the README.
+name: Build qpdf for macOS
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/qpdf-macos.yml
+
+permissions:
+  contents: read
+
+env:
+  QPDF_VERSION: 12.4.3
+  # From qpdf-12.4.3.sha256, which qpdf publishes with each release, signed.
+  QPDF_SHA256: c65364f01a47bdbbe3347288fcb47974138192b780827ef815fc677429733563
+  JPEG_VERSION: 3.2.1
+  # The digest GitHub shows for the asset of libjpeg-turbo's 3.2.1 release.
+  JPEG_SHA256: c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f
+  # The oldest macOS that Electron 45 supports. Both builds below follow it.
+  MACOSX_DEPLOYMENT_TARGET: '13.0'
+
+jobs:
+  build:
+    name: qpdf for macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The runners qpdf's own Mac builds use.
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    steps:
+      - name: Download and check the sources
+        run: |
+          set -euo pipefail
+          mkdir src
+          cd src
+          curl -fsSL -o qpdf.tar.gz \
+            "https://github.com/qpdf/qpdf/releases/download/v${QPDF_VERSION}/qpdf-${QPDF_VERSION}.tar.gz"
+          curl -fsSL -o jpeg.tar.gz \
+            "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/${JPEG_VERSION}/libjpeg-turbo-${JPEG_VERSION}.tar.gz"
+          printf '%s  qpdf.tar.gz\n%s  jpeg.tar.gz\n' "$QPDF_SHA256" "$JPEG_SHA256" | shasum -a 256 -c -
+          tar -xzf qpdf.tar.gz
+          tar -xzf jpeg.tar.gz
+
+      # qpdf links libjpeg into libqpdf, as its own Mac build does. The app never has
+      # qpdf encode or decode JPEG, so its SIMD code (which needs NASM on Intel)
+      # is left out; command-line tools and the TurboJPEG API too.
+      - name: Build libjpeg
+        run: |
+          set -euo pipefail
+          cmake -S "src/libjpeg-turbo-${JPEG_VERSION}" -B build-jpeg \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/deps" -DCMAKE_INSTALL_LIBDIR=lib \
+            -DENABLE_SHARED=0 -DENABLE_STATIC=1 -DCMAKE_POSITION_INDEPENDENT_CODE=1 \
+            -DWITH_SIMD=0 -DWITH_TOOLS=0 -DWITH_TURBOJPEG=0
+          cmake --build build-jpeg -j"$(sysctl -n hw.ncpu)"
+          cmake --install build-jpeg
+
+      - name: Build and test qpdf
+        run: |
+          set -euo pipefail
+          export PKG_CONFIG_PATH="$PWD/deps/lib/pkgconfig"
+          cmake -S "src/qpdf-${QPDF_VERSION}" -B build \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_STATIC_LIBS=0 \
+            -DUSE_IMPLICIT_CRYPTO=0 -DREQUIRE_CRYPTO_NATIVE=1 \
+            -DSTATIC_JPEG=1 -DCMAKE_PREFIX_PATH="$PWD/deps" \
+            -DCMAKE_INSTALL_RPATH='@loader_path/../lib'
+          cmake --build build -j"$(sysctl -n hw.ncpu)"
+          (cd build && ctest --output-on-failure)
+
+      - name: Install and check
+        run: |
+          set -euo pipefail
+          for component in lib cli; do
+            cmake --install build --prefix "$PWD/inst" --component "$component"
+          done
+          cd inst
+          bin/qpdf --version | grep -q "qpdf version ${QPDF_VERSION}"
+          lipo -archs bin/qpdf | grep -qx "${{ matrix.arch }}"
+          # The built-in crypto only, so there is nothing to look for at run time.
+          test "$(bin/qpdf --show-crypto)" = native
+
+          for file in bin/* lib/*.dylib; do
+            [ -L "$file" ] && continue
+            # Only libraries every Mac has, and this build's own libqpdf.
+            if otool -L "$file" | tail -n +2 |
+              grep -v -E '^[[:space:]]+(/usr/lib/|/System/Library/|@rpath/)'; then
+              echo "::error::$file depends on a library a Mac may not have"
+              exit 1
+            fi
+            # libjpeg is inside libqpdf, and must not be offered to anything else.
+            if nm -gU "$file" | grep -E ' _(jpeg_|jinit_)'; then
+              echo "::error::$file exports libjpeg's symbols"
+              exit 1
+            fi
+            minos=$(otool -l "$file" | awk '/LC_BUILD_VERSION/ { found = 1 } found && $1 == "minos" { print $2; exit }')
+            if [ "$minos" != "$MACOSX_DEPLOYMENT_TARGET" ]; then
+              echo "::error::$file needs macOS $minos, not $MACOSX_DEPLOYMENT_TARGET"
+              exit 1
+            fi
+          done
+
+          # What qpdf's own Mac build cannot do on a Mac without Homebrew's OpenSSL.
+          work=$(mktemp -d)
+          bin/qpdf --empty "$work/blank.pdf"
+          bin/qpdf --allow-weak-crypto --encrypt user owner 40 -- "$work/blank.pdf" "$work/rc4-40.pdf"
+          bin/qpdf --allow-weak-crypto --encrypt user owner 128 -- "$work/blank.pdf" "$work/rc4-128.pdf"
+          bin/qpdf --encrypt user owner 128 --use-aes=y -- "$work/blank.pdf" "$work/aes-128.pdf"
+          bin/qpdf --encrypt user owner 256 -- "$work/blank.pdf" "$work/aes-256.pdf"
+          for kind in rc4-40 rc4-128 aes-128 aes-256; do
+            bin/qpdf --password=user --decrypt "$work/$kind.pdf" "$work/$kind-open.pdf"
+            if bin/qpdf --is-encrypted "$work/$kind-open.pdf"; then
+              echo "::error::$kind: still encrypted after --decrypt"
+              exit 1
+            fi
+          done
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          name="qpdf-${QPDF_VERSION}-bin-macos-${{ matrix.arch }}"
+          src="$PWD/src"
+          mkdir dist
+          cd inst
+          cp "$src/qpdf-${QPDF_VERSION}/LICENSE.txt" LICENSE-qpdf.txt
+          cp "$src/qpdf-${QPDF_VERSION}/NOTICE.md" NOTICE-qpdf.md
+          cp "$src/libjpeg-turbo-${JPEG_VERSION}/LICENSE.md" LICENSE-libjpeg-turbo.md
+          cp "$src/libjpeg-turbo-${JPEG_VERSION}/README.ijg" README-libjpeg-ijg.txt
+          cat > SOURCE.txt <<EOF
+          qpdf ${QPDF_VERSION} for macOS ${{ matrix.arch }} (macOS ${MACOSX_DEPLOYMENT_TARGET} and newer),
+          built from the unmodified sources below by
+          ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          (.github/workflows/qpdf-macos.yml at ${GITHUB_SHA}).
+
+          https://github.com/qpdf/qpdf/releases/download/v${QPDF_VERSION}/qpdf-${QPDF_VERSION}.tar.gz
+            SHA-256 ${QPDF_SHA256}
+          https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/${JPEG_VERSION}/libjpeg-turbo-${JPEG_VERSION}.tar.gz
+            SHA-256 ${JPEG_SHA256}
+
+          qpdf is under the Apache License 2.0 (LICENSE-qpdf.txt, NOTICE-qpdf.md).
+          libjpeg-turbo, linked into libqpdf, is under the IJG licence and the
+          BSD-3-Clause licence (LICENSE-libjpeg-turbo.md, README-libjpeg-ijg.txt).
+          Encryption uses qpdf's built-in implementation; OpenSSL is not included.
+          EOF
+          zip -9 --symlinks "../dist/$name.zip" bin/* lib/* \
+            LICENSE-qpdf.txt NOTICE-qpdf.md LICENSE-libjpeg-turbo.md README-libjpeg-ijg.txt SOURCE.txt
+          cd ../dist
+          shasum -a 256 "$name.zip" | tee "$name.zip.sha256"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: qpdf-${{ env.QPDF_VERSION }}-macos-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
