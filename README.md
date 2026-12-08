@@ -29,9 +29,12 @@ The builds are not signed yet, so the first time:
 
 - **Windows** says "Windows protected your PC". Click **More info**, then **Run
   anyway**.
-- **macOS** says it cannot check the app. Open **System Settings → Privacy &
-  Security**, scroll down to the message about File Utilities, click **Open
-  Anyway** and confirm.
+- **macOS** says Apple cannot check the app for malicious software, and may add
+  "This software needs to be updated. Contact the developer for more
+  information." Nothing is wrong with it: it is not notarised by Apple. Close the
+  message (not **Move to Trash**), open **System Settings → Privacy & Security**,
+  scroll down to the message about File Utilities, click **Open Anyway** and
+  confirm. macOS asks only once.
 - **Linux:** make the AppImage executable (`chmod +x`) and run it. It needs FUSE 2
   (`sudo apt install libfuse2t64` on Ubuntu 24.04 and newer, `libfuse2` before).
   If it does not start, install the `.deb` instead:
