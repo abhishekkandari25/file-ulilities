@@ -15,7 +15,8 @@
 // Every archive is checked against a SHA-256 pinned in binaries.json before a
 // single byte of it is unpacked, and every data file against the one pinned
 // in bundled-data.json before it is put in place. Those hashes come from the upstream project's
-// own signed checksum file; bumping a version means updating them by hand.
+// own signed checksum file, except for qpdf on macOS, which is this repository's own build
+// (.github/workflows/qpdf-macos.yml); bumping a version means updating them by hand.
 //
 // Deliberately dependency-free, including the ZIP reader, so that it works in
 // a fresh checkout and cannot be affected by anything in node_modules.

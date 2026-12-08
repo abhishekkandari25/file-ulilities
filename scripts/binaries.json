@@ -27,13 +27,13 @@
         "include": ["^bin/qpdf$", "^lib/"]
       },
       "mac-arm64": {
-        "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-bin-macos-arm64.zip",
-        "sha256": "037bd95c5ebce1fea87ee4da7e4c03a0fa1dd3aba048965e0fd666280154f7bb",
+        "url": "https://github.com/abhishekkandari25/file-ulilities/releases/download/qpdf-12.4.3-macos-1/qpdf-12.4.3-bin-macos-arm64.zip",
+        "sha256": "bdcfdffddcf0a30fc68c2db72f0556f26b6c77bcc2a94b9deaee53fbe507f98a",
         "include": ["^bin/qpdf$", "^lib/"]
       },
       "mac-x64": {
-        "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-bin-macos-x86_64.zip",
-        "sha256": "0cb25c87144b084f4b964c032490c89d4af174cd6fde58204194250726f29778",
+        "url": "https://github.com/abhishekkandari25/file-ulilities/releases/download/qpdf-12.4.3-macos-1/qpdf-12.4.3-bin-macos-x86_64.zip",
+        "sha256": "ade3b4b75b6e5469c621b9b84b574a3dd1cb02f325d2858a0f30b8c502701e0c",
         "include": ["^bin/qpdf$", "^lib/"]
       }
     }

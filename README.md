@@ -806,8 +806,10 @@ npm install      # also downloads Electron and the bundled PDF engine (qpdf)
 npm run dev      # start the app with hot reload
 ```
 
-`npm install` fetches the official qpdf build for your platform into
-`resources/bin/` and checks it against a SHA-256 hash pinned in
+`npm install` fetches the qpdf build for your platform into `resources/bin/`.
+That is qpdf's own release, except on macOS, where it is this repository's
+build (see [Publishing qpdf for macOS](#publishing-qpdf-for-macos)). The
+download is checked against a SHA-256 hash pinned in
 `scripts/binaries.json`. That is a build-time download; the app itself never
 goes online. Run `npm run fetch:binaries` to repeat it. It fetches Tesseract's
 English language data (4 MB, for Make searchable) into `resources/tessdata/` in
@@ -1044,9 +1046,12 @@ files: only the shapes of the letters used are drawn.
 Unlock, Protect, Watermark and the PDF tools use [qpdf](https://qpdf.sourceforge.io) (Apache-2.0),
 [officecrypto-tool](https://github.com/zurmokeeper/officecrypto-tool) (MIT) and
 [zip.js](https://gildas-lormeau.github.io/zip.js/) (BSD-3-Clause). qpdf is not
-compiled into the app: the project's own release for each platform is shipped
-unmodified as a separate program, together with the libraries that release
-carries, some of which have their own licences (LGPL among them on Linux).
+compiled into the app: it is shipped as a separate program. On Windows and Linux
+it is the project's own release, unmodified, together with the libraries that
+release carries, some of which have their own licences (LGPL among them on
+Linux). On macOS it is built from qpdf's unmodified source by this repository,
+with [libjpeg-turbo](https://libjpeg-turbo.org) (IJG and BSD-3-Clause) linked in
+and without OpenSSL.
 Nothing under the AGPL (Ghostscript, MuPDF) is bundled.
 
 Spreadsheets reads and writes workbooks with
