@@ -61,31 +61,58 @@ jobs:
           tar -xzf qpdf.tar.gz
           tar -xzf jpeg.tar.gz
 
-      # qpdf links libjpeg into libqpdf, as its own Mac build does. The app never has
-      # qpdf encode or decode JPEG, so its SIMD code (which needs NASM on Intel)
-      # is left out; command-line tools and the TurboJPEG API too.
-      - name: Build libjpeg
+      # qpdf links libjpeg into libqpdf, as its own Mac build does. libjpeg-turbo is
+      # built as it usually is, SIMD included (on Intel that needs NASM), and has
+      # to pass its own tests first.
+      - name: Build and test libjpeg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
           set -euo pipefail
+          if [ "$(uname -m)" = x86_64 ]; then brew install nasm; fi
           cmake -S "src/libjpeg-turbo-${JPEG_VERSION}" -B build-jpeg \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PWD/deps" -DCMAKE_INSTALL_LIBDIR=lib \
             -DENABLE_SHARED=0 -DENABLE_STATIC=1 -DCMAKE_POSITION_INDEPENDENT_CODE=1 \
-            -DWITH_SIMD=0 -DWITH_TOOLS=0 -DWITH_TURBOJPEG=0
+            -DREQUIRE_SIMD=1
           cmake --build build-jpeg -j"$(sysctl -n hw.ncpu)"
+          (cd build-jpeg && ctest --output-on-failure -j"$(sysctl -n hw.ncpu)")
           cmake --install build-jpeg
 
       - name: Build and test qpdf
         run: |
           set -euo pipefail
           export PKG_CONFIG_PATH="$PWD/deps/lib/pkgconfig"
+          # qpdf's Pl_DCT.hh includes jpeglib.h, and not every qpdf target is given
+          # libjpeg's include folder. On Intel Macs Homebrew's headers are in
+          # /usr/local/include, which the compiler searches by default, so name
+          # ours for every target, ahead of that.
           cmake -S "src/qpdf-${QPDF_VERSION}" -B build \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_STATIC_LIBS=0 \
             -DUSE_IMPLICIT_CRYPTO=0 -DREQUIRE_CRYPTO_NATIVE=1 \
             -DSTATIC_JPEG=1 -DCMAKE_PREFIX_PATH="$PWD/deps" \
+            -DCMAKE_C_FLAGS="-I$PWD/deps/include" -DCMAKE_CXX_FLAGS="-I$PWD/deps/include" \
             -DCMAKE_INSTALL_RPATH='@loader_path/../lib'
           cmake --build build -j"$(sysctl -n hw.ncpu)"
-          (cd build && ctest --output-on-failure)
+
+          # Every file that includes jpeglib.h must have used ours (the compiler's
+          # dependency files list each header it read).
+          used=$({ find build -type f -name '*.d' -exec grep -hoE '[^ ]*jpeglib\.h' {} + || true; } | sort -u)
+          echo "jpeglib.h used: ${used:-none}"
+          if [ "$used" != "$PWD/deps/include/jpeglib.h" ]; then
+            echo "::error::qpdf was not built against this build's libjpeg headers only"
+            exit 1
+          fi
+
+          if ! (cd build && ctest --output-on-failure); then
+            # qpdf's test suites write what went wrong to qtest.log, not to the console.
+            find build -name qtest.log | while read -r log; do
+              echo "::group::$log"
+              grep -n -A40 -m5 FAILED "$log" || true
+              echo "::endgroup::"
+            done
+            exit 1
+          fi
 
       - name: Install and check
         run: |

@@ -17,12 +17,15 @@ describe(`process probe on ${process.platform}`, () => {
       ],
       { stdio: 'ignore' },
     );
+    // The pid of a process that has gone. A made-up one will not do: macOS's ps
+    // refuses a pid above 99999 and then prints nothing at all.
+    const ended = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
+    await once(ended, 'exit');
     try {
       await delay(1_800);
       const pid = child.pid!;
       const probe = probeFor(process.platform);
-      // A pid nobody has, for a process that has gone.
-      const found = await probe.read([pid, 2 ** 30 - 7]);
+      const found = await probe.read([pid, ended.pid!]);
       expect([...found.keys()]).toEqual([pid]);
       const counters = found.get(pid)!;
       expect(counters.cpuSeconds).toBeGreaterThan(0.5);

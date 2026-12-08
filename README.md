@@ -891,7 +891,7 @@ uses qpdf's own encryption code instead of OpenSSL and runs on macOS 13 and newe
 
 1. Run the workflow. It runs on a pull request that changes it and, once it is on
    `main`, from the Actions tab. It builds qpdf and libjpeg-turbo from pinned
-   sources on both kinds of Mac and runs qpdf's tests. Then it checks that the
+   sources on both kinds of Mac and runs both projects' tests. Then it checks that the
    result needs nothing a Mac might lack and can open every kind of PDF
    encryption.
 2. Download the two zips from the run's page, each with its SHA-256.
