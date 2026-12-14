@@ -3,8 +3,8 @@ import { DEFAULT_OUTPUT_RULES, OutputRulesSchema } from './output-rules';
 
 /**
  * Persisted preferences. Deliberately contains no file history, no queue
- * contents and no secrets — only how the user likes the tools configured, and
- * the one folder the file pickers open in.
+ * contents and no secrets — only how the user likes the tools configured, the
+ * one folder the file pickers open in, and which tours have been shown.
  */
 export const SettingsSchema = z.strictObject({
   theme: z.enum(['system', 'light', 'dark']),
@@ -16,6 +16,10 @@ export const SettingsSchema = z.strictObject({
    * one opens there. Written by the main process only.
    */
   lastFolder: z.string().max(4096).nullable(),
+  /** Whether a tool's tour starts by itself the first time the tool is opened. */
+  autoTours: z.boolean(),
+  /** The tours already shown, by tool id, so that each starts by itself only once. */
+  toursSeen: z.array(z.string().max(64)).max(200),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -29,4 +33,6 @@ export const DEFAULT_SETTINGS: Settings = {
   outputRules: DEFAULT_OUTPUT_RULES,
   toolOptions: {},
   lastFolder: null,
+  autoTours: true,
+  toursSeen: [],
 };

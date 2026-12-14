@@ -37,7 +37,7 @@ const LOW_DPI = 150;
 const HEADER_ONLY = { limitInputPixels: false } as const;
 
 /** Worded as the other image tools word it. */
-const UNREADABLE: Failure = {
+export const UNREADABLE: Failure = {
   status: 'failed',
   code: 'unsupported',
   detail: 'Not a supported image, or the file is damaged.',
@@ -47,7 +47,7 @@ const UNREADABLE: Failure = {
  * What the image decoder throws for a file it cannot read: not a stop, and
  * not a file-system error, which the caller words itself.
  */
-const isDecodeError = (error: unknown): boolean =>
+export const isDecodeError = (error: unknown): boolean =>
   error instanceof Error &&
   error.name !== 'AbortError' &&
   typeof (error as NodeJS.ErrnoException).code !== 'string';
@@ -58,7 +58,7 @@ interface ImageXObject {
   dict: Record<string, string | number | Record<string, string | number>>;
 }
 
-interface PreparedPage {
+export interface PreparedPage {
   /** The page, in points. */
   width: number;
   height: number;
@@ -70,13 +70,11 @@ interface PreparedPage {
   dpi: number;
 }
 
-/** Turns an image (or each page of a TIFF) into a searchable PDF. */
-export async function ocrImage(
-  task: SingleTask,
-  ctx: JobContext,
-  setup: OcrSetup,
-): Promise<Outcome> {
-  const source = await openSource(task.inputPath);
+/**
+ * The image's pages as their headers describe them (one, but for a TIFF), or
+ * why it is not read: damaged, too many pages, or too large to decode.
+ */
+export async function imagePages(source: ImageSource): Promise<Metadata[] | Outcome> {
   let first: Metadata;
   try {
     // The header alone, whatever its size: the limit below says no in words.
@@ -114,6 +112,19 @@ export async function ocrImage(
       };
     }
   }
+  return metas;
+}
+
+/** Turns an image (or each page of a TIFF) into a searchable PDF. */
+export async function ocrImage(
+  task: SingleTask,
+  ctx: JobContext,
+  setup: OcrSetup,
+): Promise<Outcome> {
+  const source = await openSource(task.inputPath);
+  const metas = await imagePages(source);
+  if (!Array.isArray(metas)) return metas;
+  const pages = metas.length;
   throwIfAborted(ctx.signal);
 
   const pdf = await PDFDocument.create({ updateMetadata: false });
@@ -215,7 +226,8 @@ export function imageDpi(density: number | undefined, width: number, height: num
   return Math.max(MIN_DPI, Math.max(width, height) / A4_LONG_INCHES);
 }
 
-async function preparePage(
+/** One page of an image, ready to be read and, when asked, drawn into a PDF. */
+export async function preparePage(
   inputPath: string,
   source: ImageSource,
   meta: Metadata,

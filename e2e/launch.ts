@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
@@ -26,10 +28,15 @@ export interface Launched {
  * builds too. Without that the suite would read, and its option-changing
  * tests would overwrite, the real settings of whoever runs it. `extraEnv` is
  * added to the app's environment.
+ *
+ * A new profile starts with tours turned off: a tool's tour would otherwise
+ * open, over the tool, the first time each spec went to it. `tours: true`
+ * leaves the profile as a new user has it.
  */
 export async function launchApp(
   dir: string,
   extraEnv: Record<string, string> = {},
+  { tours = false }: { tours?: boolean } = {},
 ): Promise<Launched> {
   // Never the dev server: these suites test the built app.
   const env: Record<string, string> = {};
@@ -38,6 +45,11 @@ export async function launchApp(
   }
   Object.assign(env, extraEnv);
   const profile = join(dir, 'profile');
+  const settings = join(profile, 'settings.json');
+  if (!tours && !existsSync(settings)) {
+    await mkdir(profile, { recursive: true });
+    await writeFile(settings, JSON.stringify({ autoTours: false }));
+  }
   const profileArg = `--user-data-dir=${profile}`;
   const app = await electron.launch(
     packagedExecutable

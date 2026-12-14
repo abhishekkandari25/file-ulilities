@@ -150,24 +150,30 @@ export function ToolWorkspace({
       }}
       onDrop={(event) => void onDrop(event)}
     >
-      <section aria-label="Options" className="shrink-0 border-b border-line px-4 py-2.5">
+      <section
+        aria-label="Options"
+        data-tour="options"
+        className="shrink-0 border-b border-line px-4 py-2.5"
+      >
         {typeof optionsPanel === 'function' ? optionsPanel(controls) : optionsPanel}
       </section>
       <OutputRulesBar />
 
       <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-2">
-        <Button
-          icon={<FilePlus size={14} />}
-          onClick={() => void api.dialog.addFiles(tool.id).then(report)}
-        >
-          Add files
-        </Button>
-        <Button
-          icon={<FolderPlus size={14} />}
-          onClick={() => void api.dialog.addFolder(tool.id).then(report)}
-        >
-          Add folder
-        </Button>
+        <div data-tour="add" className="flex shrink-0 items-center gap-2">
+          <Button
+            icon={<FilePlus size={14} />}
+            onClick={() => void api.dialog.addFiles(tool.id).then(report)}
+          >
+            Add files
+          </Button>
+          <Button
+            icon={<FolderPlus size={14} />}
+            onClick={() => void api.dialog.addFolder(tool.id).then(report)}
+          >
+            Add folder
+          </Button>
+        </div>
         <span
           role="status"
           title={notice?.text}
@@ -225,39 +231,42 @@ export function ToolWorkspace({
         </Button>
       </div>
 
-      {count === 0 ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center bg-panel p-6">
-          <div className="flex w-full max-w-md flex-col items-center rounded-xl border border-dashed border-line-strong px-8 py-10 text-center">
-            <Upload size={28} className="text-faint" aria-hidden />
-            <p className="mt-3 text-[15px] font-medium">Drop {dropHint} here</p>
-            {kinds && <p className="mt-1 text-[13px] text-fg">{kinds}</p>}
-            <p className="mt-1 text-[13px] text-muted">
-              Folders are scanned recursively. Everything is processed on this computer.
-            </p>
-            <div className="mt-4 flex gap-2">
-              <Button
-                icon={<FilePlus size={14} />}
-                onClick={() => void api.dialog.addFiles(tool.id).then(report)}
-              >
-                Choose files
-              </Button>
-              <Button
-                icon={<FolderPlus size={14} />}
-                onClick={() => void api.dialog.addFolder(tool.id).then(report)}
-              >
-                Choose folder
-              </Button>
+      {/* The list, or the place to drop files while it is empty. */}
+      <div data-tour="list" className="flex min-h-0 flex-1 flex-col">
+        {count === 0 ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center bg-panel p-6">
+            <div className="flex w-full max-w-md flex-col items-center rounded-xl border border-dashed border-line-strong px-8 py-10 text-center">
+              <Upload size={28} className="text-faint" aria-hidden />
+              <p className="mt-3 text-[15px] font-medium">Drop {dropHint} here</p>
+              {kinds && <p className="mt-1 text-[13px] text-fg">{kinds}</p>}
+              <p className="mt-1 text-[13px] text-muted">
+                Folders are scanned recursively. Everything is processed on this computer.
+              </p>
+              <div className="mt-4 flex gap-2">
+                <Button
+                  icon={<FilePlus size={14} />}
+                  onClick={() => void api.dialog.addFiles(tool.id).then(report)}
+                >
+                  Choose files
+                </Button>
+                <Button
+                  icon={<FolderPlus size={14} />}
+                  onClick={() => void api.dialog.addFolder(tool.id).then(report)}
+                >
+                  Choose folder
+                </Button>
+              </div>
             </div>
           </div>
-        </div>
-      ) : (
-        <QueueTable
-          toolId={tool.id}
-          mode={tool.mode}
-          showSizes={showSizes}
-          orderLabel={orderLabel}
-        />
-      )}
+        ) : (
+          <QueueTable
+            toolId={tool.id}
+            mode={tool.mode}
+            showSizes={showSizes}
+            orderLabel={orderLabel}
+          />
+        )}
+      </div>
 
       <BatchBar
         tool={tool}

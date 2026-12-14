@@ -26,7 +26,7 @@ const isDict = (value: unknown): value is Dict =>
 /** Stands for an object not fetched yet. */
 const MISSING = Symbol('missing');
 
-async function qpdfJson(
+export async function qpdfJson(
   qpdf: string,
   args: readonly string[],
   ctx: JobContext,

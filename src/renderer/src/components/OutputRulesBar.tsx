@@ -31,6 +31,7 @@ export function OutputRulesBar() {
   return (
     <section
       aria-label="Output"
+      data-tour="output"
       className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 border-b border-line px-4 py-2.5"
     >
       <Field label="Save to">

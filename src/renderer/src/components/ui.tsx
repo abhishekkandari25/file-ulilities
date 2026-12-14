@@ -4,6 +4,7 @@ import {
   useState,
   type ButtonHTMLAttributes,
   type ReactNode,
+  type Ref,
   type SelectHTMLAttributes,
 } from 'react';
 
@@ -28,6 +29,7 @@ const BUTTON_VARIANT: Record<ButtonVariant, string> = {
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   icon?: ReactNode;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 export function Button({ variant = 'secondary', icon, children, className, ...rest }: ButtonProps) {
@@ -285,7 +287,12 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <div role="tablist" aria-label={label} className="inline-flex rounded-lg bg-sunken p-0.5">
+    <div
+      role="tablist"
+      aria-label={label}
+      // Wraps onto a second row where a narrow window has no room for every tab.
+      className="inline-flex flex-wrap rounded-lg bg-sunken p-0.5"
+    >
       {options.map((option) => (
         <button
           key={option.value}

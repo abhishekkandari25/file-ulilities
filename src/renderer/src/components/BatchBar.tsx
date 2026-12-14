@@ -261,6 +261,7 @@ export function BatchBar({
           <Button
             variant="primary"
             icon={<Play size={14} />}
+            data-tour="start"
             disabled={!canStart}
             onClick={() => void start()}
           >

@@ -17,11 +17,15 @@ const SUBTITLES: Record<Tab, string> = {
 };
 
 /** The archive tools. Each keeps its own queue, so switching tabs loses nothing. */
-export function ArchivesPage() {
-  const [tab, setTab] = useState<Tab>('create');
+export function ArchivesPage({ initialTab }: { initialTab?: string }) {
+  const [tab, setTab] = useState<Tab>(initialTab === 'extract' ? 'extract' : 'create');
   return (
     <>
-      <PageHeader title="Archives" subtitle={SUBTITLES[tab]}>
+      <PageHeader
+        title="Archives"
+        subtitle={SUBTITLES[tab]}
+        tour={tab === 'create' ? 'archive-create' : 'archive-extract'}
+      >
         <Segmented<Tab> label="Archive tool" value={tab} options={TABS} onChange={setTab} />
       </PageHeader>
       {tab === 'create' ? <CreateZipWorkspace /> : <ExtractWorkspace />}

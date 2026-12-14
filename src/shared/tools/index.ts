@@ -1,10 +1,13 @@
 import { archiveCreateManifest, archiveExtractManifest } from './archives';
 import { audioManifest } from './audio';
+import { extractTextManifest } from './extract-text';
 import { imagesManifest } from './images';
 import { imagesToPdfManifest } from './images-to-pdf';
+import { metadataManifest } from './metadata';
 import { officeToPdfManifest } from './office-to-pdf';
 import { pdfCompressManifest } from './pdf-compress';
 import { pdfMergeManifest } from './pdf-merge';
+import { pdfNumberManifest } from './pdf-number';
 import { pdfOcrManifest } from './pdf-ocr';
 import { pdfPagesManifest } from './pdf-pages';
 import { pdfToImagesManifest } from './pdf-to-images';
@@ -37,6 +40,9 @@ export const TOOLS: Record<ToolId, AnyToolManifest> = {
   audio: audioManifest,
   spreadsheets: spreadsheetsManifest,
   'pdf-ocr': pdfOcrManifest,
+  'extract-text': extractTextManifest,
+  metadata: metadataManifest,
+  'pdf-number': pdfNumberManifest,
 };
 
 export function getTool(id: ToolId): AnyToolManifest {

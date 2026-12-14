@@ -1,7 +1,7 @@
 {
   "name": "file-utilities",
   "productName": "File Utilities",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Privacy-first, local-only bulk file utilities for images, PDFs, video and audio.",
   "license": "MIT",
   "author": "Abhishek Kandari",

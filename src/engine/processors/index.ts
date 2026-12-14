@@ -4,10 +4,13 @@ import type { JobContext, Processor } from '../context';
 import { createZip } from './archives/create';
 import { extractArchiveFile } from './archives/extract';
 import { processAudio } from './audio';
+import { extractText } from './extract-text';
 import { processImage } from './images/pipeline';
 import { imagesToPdf } from './images/to-pdf';
+import { removeMetadata } from './metadata';
 import { convertOfficeFile } from './office-to-pdf';
 import { compressPdfFile } from './pdf-compress';
+import { numberPages } from './pdf-number';
 import { makeSearchable } from './pdf-ocr';
 import { mergePdfs } from './pdf-pages/merge';
 import { processPdfPages } from './pdf-pages/pages';
@@ -56,4 +59,7 @@ export const processors: Record<ToolId, Processor> = {
   audio: perFile(processAudio),
   spreadsheets: perFile(processSpreadsheet),
   'pdf-ocr': perFile(makeSearchable),
+  'extract-text': perFile(extractText),
+  metadata: perFile(removeMetadata),
+  'pdf-number': perFile(numberPages),
 };

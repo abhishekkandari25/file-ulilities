@@ -250,6 +250,7 @@ export function WatermarkPage() {
     <>
       <PageHeader
         title="Watermark"
+        tour="watermark"
         subtitle="Draws a line of text over every page of PDFs and over pictures, on copies. The originals are left as they are."
       />
       <ToolWorkspace

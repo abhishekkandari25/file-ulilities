@@ -127,6 +127,7 @@ export function AudioPage({ onOpenAddOns }: { onOpenAddOns(): void }) {
     <>
       <PageHeader
         title="Audio"
+        tour="audio"
         subtitle="Convert to MP3, WAV or M4A, take the sound out of videos, cut, and even out loudness, in bulk."
       />
       <ToolWorkspace

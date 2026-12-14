@@ -131,7 +131,7 @@ export function stripProtection(
  * bytes reproduces everything that was not removed exactly. UTF-16, which the
  * format also allows, is handled for completeness.
  */
-function decode(bytes: Uint8Array): { text: string; encode(text: string): Uint8Array } {
+export function decode(bytes: Uint8Array): { text: string; encode(text: string): Uint8Array } {
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const utf16 = buffer.length >= 2 && buffer.length % 2 === 0;
   if (utf16 && buffer[0] === 0xff && buffer[1] === 0xfe) {
@@ -188,51 +188,61 @@ export async function removeEditProtection(
       removed += result.removed;
     }
     if (removed === 0) return { removed: 0 };
-
-    // Pass 2: the same package, in the same order, with those parts replaced.
-    // Written the plainest way a ZIP can be (sizes in the headers, no extra
-    // fields), which is how Office writes its own files and what it reads
-    // most readily.
-    const writer = new ZipWriter(new Uint8ArrayWriter(), {
-      keepOrder: true,
-      extendedTimestamp: false,
-      dataDescriptor: false,
-    });
-    for (const entry of entries) {
-      throwIfAborted(signal);
-      const common = {
-        lastModDate: entry.lastModDate,
-        comment: entry.comment,
-        externalFileAttributes: entry.externalFileAttributes,
-        internalFileAttributes: entry.internalFileAttributes,
-        msDosCompatible: entry.msDosCompatible,
-        signal,
-      };
-      if (entry.directory) {
-        await writer.add(entry.filename, undefined, { ...common, directory: true });
-        continue;
-      }
-      const replacement = edited.get(entry);
-      if (replacement) {
-        await writer.add(entry.filename, new Uint8ArrayReader(replacement), {
-          ...common,
-          level: entry.compressionMethod === 0 ? 0 : 6,
-        });
-        continue;
-      }
-      // Everything else is copied still compressed: nothing to redo, nothing to get wrong.
-      const compressed = await entry.getData(new Uint8ArrayWriter(), { passThrough: true, signal });
-      await writer.add(entry.filename, new Uint8ArrayReader(compressed), {
-        ...common,
-        passThrough: true,
-        compressionMethod: entry.compressionMethod,
-        uncompressedSize: entry.uncompressedSize,
-        crc32: entry.crc32,
-        encrypted: entry.encrypted,
-      });
-    }
-    return { removed, bytes: await writer.close(reader.comment) };
+    return { removed, bytes: await repackage(reader, entries, edited, signal) };
   } finally {
     await reader.close().catch(() => undefined);
   }
+}
+
+/**
+ * The same package, in the same order, with the parts in `edited` replaced.
+ * Written the plainest way a ZIP can be (sizes in the headers, no extra
+ * fields), which is how Office writes its own files and what it reads most
+ * readily. Every other part is copied as it is, still compressed.
+ */
+export async function repackage(
+  reader: ZipReader<unknown>,
+  entries: readonly Entry[],
+  edited: ReadonlyMap<Entry, Uint8Array>,
+  signal: AbortSignal,
+): Promise<Uint8Array> {
+  const writer = new ZipWriter(new Uint8ArrayWriter(), {
+    keepOrder: true,
+    extendedTimestamp: false,
+    dataDescriptor: false,
+  });
+  for (const entry of entries) {
+    throwIfAborted(signal);
+    const common = {
+      lastModDate: entry.lastModDate,
+      comment: entry.comment,
+      externalFileAttributes: entry.externalFileAttributes,
+      internalFileAttributes: entry.internalFileAttributes,
+      msDosCompatible: entry.msDosCompatible,
+      signal,
+    };
+    if (entry.directory) {
+      await writer.add(entry.filename, undefined, { ...common, directory: true });
+      continue;
+    }
+    const replacement = edited.get(entry);
+    if (replacement) {
+      await writer.add(entry.filename, new Uint8ArrayReader(replacement), {
+        ...common,
+        level: entry.compressionMethod === 0 ? 0 : 6,
+      });
+      continue;
+    }
+    // Everything else is copied still compressed: nothing to redo, nothing to get wrong.
+    const compressed = await entry.getData(new Uint8ArrayWriter(), { passThrough: true, signal });
+    await writer.add(entry.filename, new Uint8ArrayReader(compressed), {
+      ...common,
+      passThrough: true,
+      compressionMethod: entry.compressionMethod,
+      uncompressedSize: entry.uncompressedSize,
+      crc32: entry.crc32,
+      encrypted: entry.encrypted,
+    });
+  }
+  return writer.close(reader.comment);
 }

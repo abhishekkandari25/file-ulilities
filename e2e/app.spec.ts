@@ -374,7 +374,7 @@ test('other pages render', async () => {
   await page.screenshot({ path: test.info().outputPath('5-about.png') });
 });
 
-// Last: it replaces a handler in the main process for the rest of the run.
+// Last: these replace handlers in the main process for the rest of the run.
 test('a start the main process throws on says why, instead of doing nothing', async () => {
   const uncaught: string[] = [];
   page.on('pageerror', (error) => uncaught.push(error.message));
@@ -396,4 +396,29 @@ test('a start the main process throws on says why, instead of doing nothing', as
   await expect(create).toBeEnabled();
   expect(uncaught).toEqual([]);
   await page.screenshot({ path: test.info().outputPath('start-failed.png') });
+});
+
+test('check for updates button displays the app version and opens releases', async () => {
+  const version = await app.evaluate(({ app: electronApp }) => electronApp.getVersion());
+  const button = page.getByRole('navigation').getByRole('button', { name: /Check for updates/ });
+  await expect(button).toBeVisible();
+  await expect(button).toContainText(`v${version}`);
+
+  await app.evaluate(({ ipcMain }) => {
+    const g = globalThis as unknown as { __openedLinkKeys?: string[] };
+    g.__openedLinkKeys = [];
+    ipcMain.removeHandler('app:open-link');
+    ipcMain.handle('app:open-link', (_event, key: string) => {
+      g.__openedLinkKeys!.push(key);
+    });
+  });
+
+  await button.click();
+  await expect
+    .poll(() =>
+      app.evaluate(
+        () => (globalThis as unknown as { __openedLinkKeys?: string[] }).__openedLinkKeys ?? [],
+      ),
+    )
+    .toEqual(['releases']);
 });

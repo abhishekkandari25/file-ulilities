@@ -1,6 +1,8 @@
 import type { ToolId } from '@shared/tools';
 import {
   AudioLines,
+  CircleQuestionMark,
+  Eraser,
   FileArchive,
   FileSpreadsheet,
   FileText,
@@ -19,13 +21,21 @@ export type PageId =
   | 'unlock'
   | 'protect'
   | 'watermark'
+  | 'metadata'
   | 'pdf'
   | 'video'
   | 'archives'
   | 'audio'
   | 'spreadsheets'
+  | 'help'
   | 'add-ons'
   | 'about';
+
+/** A page, and the tab of it to open where it has several. */
+export interface View {
+  page: PageId;
+  tab?: string;
+}
 
 export interface NavItem {
   id: PageId;
@@ -42,11 +52,21 @@ export const TOOL_NAV: readonly NavItem[] = [
   { id: 'unlock', label: 'Unlock', icon: LockKeyholeOpen, tools: ['unlock'] },
   { id: 'protect', label: 'Protect', icon: LockKeyhole, tools: ['protect'] },
   { id: 'watermark', label: 'Watermark', icon: Stamp, tools: ['watermark'] },
+  { id: 'metadata', label: 'Metadata', icon: Eraser, tools: ['metadata'] },
   {
     id: 'pdf',
     label: 'PDF',
     icon: FileText,
-    tools: ['pdf-compress', 'pdf-merge', 'pdf-pages', 'pdf-to-images', 'office-to-pdf', 'pdf-ocr'],
+    tools: [
+      'pdf-compress',
+      'pdf-merge',
+      'pdf-pages',
+      'pdf-number',
+      'pdf-to-images',
+      'extract-text',
+      'office-to-pdf',
+      'pdf-ocr',
+    ],
   },
   { id: 'video', label: 'Video', icon: Video, tools: ['video', 'video-join'] },
   {
@@ -60,6 +80,7 @@ export const TOOL_NAV: readonly NavItem[] = [
 ];
 
 export const APP_NAV: readonly NavItem[] = [
+  { id: 'help', label: 'Help', icon: CircleQuestionMark },
   { id: 'add-ons', label: 'Add-Ons', icon: Puzzle },
   { id: 'about', label: 'About & Privacy', icon: ShieldCheck },
 ];

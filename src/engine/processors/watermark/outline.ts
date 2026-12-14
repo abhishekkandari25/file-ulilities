@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { parse, type Font } from 'opentype.js';
+import { parse, type Font, type PathCommand } from 'opentype.js';
 import { normalizeWatermarkText } from '@shared/tools/watermark';
 import fontFile from '../../../../resources/fonts/NotoSans-Bold.ttf?asset';
 
@@ -35,7 +35,8 @@ export const OUTLINE_UNITS = 1000;
 
 let font: Font | null = null;
 
-function watermarkFont(): Font {
+/** The one font text is drawn in: the watermark's, and the page numbers'. */
+export function watermarkFont(): Font {
   if (!font) {
     const bytes = readFileSync(fontFile);
     font = parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
@@ -43,13 +44,12 @@ function watermarkFont(): Font {
   return font;
 }
 
-/** The outline of `text` in the watermark font. Empty ink gives a zero size. */
-export function outlineText(text: string): TextOutline {
-  const path = watermarkFont().getPath(normalizeWatermarkText(text), 0, 0, OUTLINE_UNITS);
+/** A font's path as segments, its quadratic curves turned into cubic ones. */
+export function pathSegments(commands: readonly PathCommand[]): Segment[] {
   const raw: Segment[] = [];
   let current: readonly [number, number] = [0, 0];
   let start: readonly [number, number] = [0, 0];
-  for (const command of path.commands) {
+  for (const command of commands) {
     switch (command.type) {
       case 'M':
         current = start = [command.x, command.y];
@@ -90,6 +90,13 @@ export function outlineText(text: string): TextOutline {
         break;
     }
   }
+  return raw;
+}
+
+/** The outline of `text` in the watermark font. Empty ink gives a zero size. */
+export function outlineText(text: string): TextOutline {
+  const path = watermarkFont().getPath(normalizeWatermarkText(text), 0, 0, OUTLINE_UNITS);
+  const raw = pathSegments(path.commands);
 
   // The ink's bounds. Control points can lie outside a curve, so they are
   // left out: on-curve points bound a glyph outline closely enough here.
