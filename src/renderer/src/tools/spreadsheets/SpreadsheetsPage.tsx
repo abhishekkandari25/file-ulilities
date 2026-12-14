@@ -112,6 +112,7 @@ export function SpreadsheetsPage() {
     <>
       <PageHeader
         title="Spreadsheets"
+        tour="spreadsheets"
         subtitle="Turn Excel workbooks into CSV and back, and clear out stray spaces, blank rows and duplicates, in bulk."
       />
       <ToolWorkspace

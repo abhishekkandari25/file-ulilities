@@ -202,6 +202,27 @@ original is left as it is.
   never sideways; an animated GIF or WebP gets it on every frame. Like Images, the
   copy keeps no location or camera details.
 
+**Metadata**
+
+Makes a copy of a file that says nothing about who made it, or with what.
+
+- **PDFs:** the document information (title, author, subject, keywords, the
+  programs that made the file, its dates) and the XMP metadata are removed
+  completely, and the copy is checked before it is saved. Limits on printing or
+  copying are kept.
+- **Word, Excel and PowerPoint** (`.docx`, `.xlsx`, `.pptx` and their macro and
+  template kinds): the core, extended and custom properties are emptied: author,
+  who saved it last, company, manager, title, template, editing time, dates and
+  anything a company's own software added. Every other part of the file is
+  copied as it is, byte for byte.
+- Nothing on the pages, sheets or slides is changed. **Comments and tracked
+  changes keep the names on them**: a row says so when a file has any, since
+  taking those out is a decision for whoever wrote the file.
+- A file that has nothing to remove gets no copy. One with a password is left to
+  Unlock, a signed PDF is left alone (the copy would break its signature), and
+  the older `.doc`, `.xls` and `.ppt` formats are not read.
+- For photos, use Images: its copies carry no camera details or location.
+
 **PDF → Compress**
 
 | Level          | What it does                                                      |
@@ -250,6 +271,30 @@ original is left as it is.
 - A split never replaces an existing folder: a second split of the same file
   goes to a numbered folder beside the first.
 
+**PDF → Page numbers**
+
+Draws a line along the top of every page, along the bottom, or both, on a copy.
+
+- Type what each line says. `{page}`, `{total}`, `{date}` and `{file}` are filled
+  in on every page: `Page {page} of {total}` gives "Page 3 of 12". Examples to
+  start from, and a preview of a sample page, are beside the boxes.
+- Each line sits on the left, in the centre or on the right. Size and colour are
+  your choice, the date is written three ways (14 December 2026, December 14,
+  2026, 2026-12-14), and the first page can be left without, as a cover is.
+- **Bates numbers:** set the number of the first page (up to 99,999,999) and how
+  many digits it has; `DOC{page}` with six digits gives DOC000001, DOC000002…
+  Every file starts again at the first number: a run does not carry on from one
+  file to the next, and each row says which numbers its file got.
+- The lines follow the page: upright on pages that are turned, inside a page's
+  crop box, and smaller on a page too narrow for them. They are drawn as shapes
+  with the bundled Noto Sans, each letter stored once however many pages use it,
+  so they look the same in every reader. The same characters as Watermark.
+- The lines go **over** whatever is already at the edge of a page; nothing is
+  moved out of their way. Text, links, forms and bookmarks are kept, as are
+  limits on printing or copying. A PDF that needs a password to open is left to
+  Unlock, and a signed PDF is numbered with a note that its signature is no
+  longer valid in the copy.
+
 **PDF → To images**
 
 - Draws each page as a PNG (every pixel kept) or a JPEG (smaller; quality
@@ -268,6 +313,20 @@ original is left as it is.
   time, and the disk is checked for room first.
 - A PDF that needs a password to open, or limits printing or copying, is left
   to Unlock: an image would keep none of its limits.
+
+**PDF → To text**
+
+- Saves the text of a PDF, a scan or a photo as a plain text file
+  (`report.pdf` → `output/report.txt`): UTF-8, one page after another with an
+  empty line between them.
+- Text a PDF already has is taken as it is, which costs next to nothing. A page
+  that is a picture is read as in Make searchable, in the languages you choose,
+  so one file can mix both. A row says how many pages were read that way and how
+  many had nothing on them.
+- It is the words in the order the file stores them: columns, tables and other
+  layout are not kept. Reading a picture is never perfect: check what matters.
+- A PDF that has a password, or that limits copying, is left to Unlock, since a
+  text file keeps no limits. A file with no text anywhere gets no copy.
 
 **PDF → Office → PDF** (with your own [LibreOffice](#libreoffice))
 
@@ -613,6 +672,20 @@ as an Excel workbook (.xlsx).
   **Cancel** aborts them, deletes anything half-written and puts them back in the
   queue.
 
+**Help and tours**
+
+- **Help** (at the bottom of the menu) lists every tool with what it does, what
+  it takes and what it needs, in one searchable page: type "password", "smaller"
+  or "scan" to find the tool for the job. Each entry opens its tool, or shows
+  its tour.
+- A **tour** points at each part of a tool in turn and says what it is for. The
+  first tool you open gets the full walk through the window; after that, a tool
+  opened for the first time gets only what is different about it.
+- The **Tour** button at the top right of every tool shows that tool's full tour
+  again, whenever you want it. Tours can be stopped from starting by themselves
+  on any tour's card or on the Help page, where "Show every tour again" also
+  brings them all back.
+
 ## Resource monitor
 
 The bottom of the side bar shows how much of the computer the app is using right
@@ -664,7 +737,7 @@ These are enforced in code and checked by tests, not just promised:
 - **No history.** The queue is forgotten when you quit. Only preferences are
   saved (`settings.json` in the app's user-data folder), along with the folder
   you last added files from, so that Add files and Add folder open there next
-  time.
+  time, and which tours you have been shown.
 - **Passwords stay in memory.** What you type under Unlock, Protect or Extract is never saved, logged
   or put on a command line (the PDF and archive engines read it from standard
   input), and is cleared when the window closes.

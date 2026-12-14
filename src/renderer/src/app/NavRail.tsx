@@ -50,12 +50,13 @@ export function NavRail({ page, onSelect }: { page: PageId; onSelect(id: PageId)
         <div className="text-[14px] font-semibold tracking-tight">File Utilities</div>
         <div className="text-[11.5px] text-faint">Local only. Nothing leaves this computer.</div>
       </div>
-      <div className="flex flex-col gap-0.5">
+      {/* Scrolls by itself in a window too short for every tool. */}
+      <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1 pb-2">
         {TOOL_NAV.map((item) => (
           <NavButton key={item.id} item={item} current={page === item.id} onSelect={onSelect} />
         ))}
       </div>
-      <div className="mt-auto flex flex-col gap-0.5 border-t border-line pt-2.5">
+      <div className="flex shrink-0 flex-col gap-0.5 border-t border-line pt-2.5">
         {APP_NAV.map((item) => (
           <NavButton key={item.id} item={item} current={page === item.id} onSelect={onSelect} />
         ))}

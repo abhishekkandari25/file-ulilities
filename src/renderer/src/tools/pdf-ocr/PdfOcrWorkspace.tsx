@@ -46,7 +46,10 @@ registerPresenter('pdf-ocr', (job) => {
 });
 
 /** The chosen languages that are not installed (any more), once that is known. */
-function missingOf(chosen: readonly string[], installed: readonly DataItemState[]): string[] {
+export function missingOf(
+  chosen: readonly string[],
+  installed: readonly DataItemState[],
+): string[] {
   const have = new Set(installed.map((item) => item.code));
   return chosen.filter((code) => !have.has(code));
 }
@@ -65,17 +68,21 @@ interface PanelProps {
   missing: readonly string[];
   orientation: boolean;
   onOpenAddOns(): void;
+  /** Said before the languages, where they are not all there is to know. */
+  intro?: string;
 }
 
 const NONE = '';
 
-function OcrOptionsPanel({
+/** The languages to read in. Shared with Extract text, which reads the same way. */
+export function OcrOptionsPanel({
   value,
   onChange,
   installed,
   missing,
   orientation,
   onOpenAddOns,
+  intro,
 }: PanelProps) {
   const chosen = value.languages;
   const setLanguages = (languages: string[]): void => onChange({ ...value, languages });
@@ -96,6 +103,7 @@ function OcrOptionsPanel({
 
   return (
     <div className="flex flex-col gap-2.5" data-testid="ocr-options">
+      {intro && <p className="text-[13px] text-fg">{intro}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[12px] text-muted">Languages</span>
         <ul aria-label="Chosen languages" className="flex flex-wrap items-center gap-1.5">

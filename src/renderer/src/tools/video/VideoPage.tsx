@@ -152,11 +152,21 @@ const SUBTITLES: Record<Tab, string> = {
 };
 
 /** Video, with the ffmpeg add-on. Each tab keeps its own queue, so switching loses nothing. */
-export function VideoPage({ onOpenAddOns }: { onOpenAddOns(): void }) {
-  const [tab, setTab] = useState<Tab>('convert');
+export function VideoPage({
+  initialTab,
+  onOpenAddOns,
+}: {
+  initialTab?: string;
+  onOpenAddOns(): void;
+}) {
+  const [tab, setTab] = useState<Tab>(initialTab === 'join' ? 'join' : 'convert');
   return (
     <>
-      <PageHeader title="Video" subtitle={SUBTITLES[tab]}>
+      <PageHeader
+        title="Video"
+        subtitle={SUBTITLES[tab]}
+        tour={tab === 'convert' ? 'video' : 'video-join'}
+      >
         <Segmented<Tab> label="Video tool" value={tab} options={TABS} onChange={setTab} />
       </PageHeader>
       {tab === 'convert' ? (

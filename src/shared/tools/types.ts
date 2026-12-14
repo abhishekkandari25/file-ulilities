@@ -21,6 +21,9 @@ export const TOOL_IDS = [
   'audio',
   'spreadsheets',
   'pdf-ocr',
+  'extract-text',
+  'metadata',
+  'pdf-number',
 ] as const;
 export type ToolId = (typeof TOOL_IDS)[number];
 

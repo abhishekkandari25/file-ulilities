@@ -152,6 +152,7 @@ export function UnlockPage() {
     <>
       <PageHeader
         title="Unlock"
+        tour="unlock"
         subtitle="Makes an unlocked copy of files whose password you know, and lifts limits on editing. It never guesses a password."
       />
       <ToolWorkspace

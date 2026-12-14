@@ -42,13 +42,14 @@ function PdfWorkspace() {
 }
 
 /** Both image tools. Each keeps its own queue, so switching tabs loses nothing. */
-export function ImagesPage() {
-  const [tab, setTab] = useState<Tab>('convert');
+export function ImagesPage({ initialTab }: { initialTab?: string }) {
+  const [tab, setTab] = useState<Tab>(initialTab === 'pdf' ? 'pdf' : 'convert');
   return (
     <>
       <PageHeader
         title="Images"
         subtitle="Compress, resize, crop and convert in bulk, or combine images into one PDF."
+        tour={tab === 'convert' ? 'images' : 'images-to-pdf'}
       >
         <Segmented<Tab> label="Image tool" value={tab} options={TABS} onChange={setTab} />
       </PageHeader>

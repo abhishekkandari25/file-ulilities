@@ -143,6 +143,7 @@ export function ProtectPage() {
     <>
       <PageHeader
         title="Protect"
+        tour="protect"
         subtitle="Puts a password on copies of PDFs, Word, Excel and PowerPoint files and ZIP archives. The originals are left as they are."
       />
       <ToolWorkspace

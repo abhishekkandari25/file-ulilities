@@ -11,11 +11,24 @@ declare module 'opentype.js' {
     commands: PathCommand[];
   }
 
+  export interface Glyph {
+    /** Its number in the font; 0 is the box drawn for a missing letter. */
+    index: number;
+    /** How far the next letter starts after this one, in the font's own units. */
+    advanceWidth?: number;
+    /** The letter alone, its left edge and baseline at (`x`, `y`). */
+    getPath(x: number, y: number, fontSize: number): Path;
+  }
+
   export interface Font {
     unitsPerEm: number;
     /** Laid out with kerning and the font's standard ligatures. */
     getPath(text: string, x: number, y: number, fontSize: number): Path;
-    tables: { cmap: { glyphIndexMap: Record<number, number> } };
+    charToGlyph(char: string): Glyph;
+    tables: {
+      cmap: { glyphIndexMap: Record<number, number> };
+      os2?: { sCapHeight?: number };
+    };
   }
 
   export function parse(buffer: ArrayBuffer): Font;
